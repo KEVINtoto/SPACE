@@ -1,0 +1,124 @@
+# Publish this workload recipe with agent-execution's publish_template tool.
+# The publisher resolves the exact agent-browser parent and the uploaded TAR
+# containing bin/ and guest/ before submitting the native build request.
+
+[metadata]
+name = "agent-sandbox"
+description = "SPACE agent desktop with an isolated browser and authenticated control services"
+base = "agent-browser"
+vcpu = 2
+memory_mib = 4096
+disk_size_mb = 6144
+
+[[steps]]
+name = "Install desktop dependencies"
+type = "run"
+user = "root"
+command = '''
+set -eu
+APT_SNAPSHOT=20261020T200000Z
+SNAPSHOT_CONF=/etc/apt/apt.conf.d/99space-agent-sandbox-snapshot
+trap 'rm -f "$SNAPSHOT_CONF"; apt-get clean; rm -rf /var/lib/apt/lists/*' EXIT
+if [ "$(uname -m)" = x86_64 ]; then
+  printf 'APT::Snapshot "%s";\n' "$APT_SNAPSHOT" > "$SNAPSHOT_CONF"
+fi
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+  xvfb openbox xclip fonts-noto-core nftables xauth libcap2-bin
+'''
+
+[[steps]]
+name = "Stage browser service"
+type = "copy"
+source = "bin/agent-browserd"
+dest = "/opt/agent-sandbox-files/bin/agent-browserd"
+
+[[steps]]
+name = "Stage computer service"
+type = "copy"
+source = "bin/agent-computerd"
+dest = "/opt/agent-sandbox-files/bin/agent-computerd"
+
+[[steps]]
+name = "Stage command bridge"
+type = "copy"
+source = "bin/agent-guest-ctl"
+dest = "/opt/agent-sandbox-files/bin/agent-guest-ctl"
+
+[[steps]]
+name = "Stage shared desktop initialization files"
+type = "copy"
+source = "guest"
+dest = "/opt/agent-sandbox-files/guest"
+
+[[steps]]
+name = "Install desktop and boot-time isolation"
+type = "run"
+user = "root"
+command = '''
+set -eu
+/bin/sh /opt/agent-sandbox-files/guest/install.sh firecracker
+rm -rf /opt/agent-sandbox-files
+'''
+
+# This final step replaces the inherited headless Chromium app.
+[[steps]]
+type = "set-runtime"
+[steps.declaration]
+schema_version = 2
+
+[[steps.declaration.apps]]
+name = "xvfb"
+command = ["/usr/local/lib/agent-sandbox/launch", "xvfb"]
+user = "agentbrowser"
+working_directory = "/var/lib/agentbrowser"
+startup_timeout_secs = 60
+startup_policy = "required"
+[steps.declaration.apps.readiness]
+type = "exec"
+command = ["/usr/local/lib/agent-sandbox/exec-after-init", "--wait-x11", "--", "/usr/bin/true"]
+
+[[steps.declaration.apps]]
+name = "wm"
+command = ["/usr/local/lib/agent-sandbox/launch", "wm"]
+user = "agentbrowser"
+working_directory = "/var/lib/agentbrowser"
+startup_timeout_secs = 60
+startup_policy = "best-effort"
+[steps.declaration.apps.readiness]
+type = "launch"
+
+[[steps.declaration.apps]]
+name = "browser"
+command = ["/usr/local/lib/agent-sandbox/launch", "browser"]
+user = "agentbrowser"
+working_directory = "/var/lib/agentbrowser"
+startup_timeout_secs = 60
+startup_policy = "required"
+[steps.declaration.apps.readiness]
+type = "exec"
+command = ["/usr/bin/curl", "-fsS", "--max-time", "1", "http://127.0.0.1:9222/json/version"]
+
+[[steps.declaration.apps]]
+name = "browserd"
+command = ["/usr/local/lib/agent-sandbox/launch", "browserd"]
+user = "agentui"
+working_directory = "/run/agentui"
+startup_timeout_secs = 60
+startup_policy = "required"
+[steps.declaration.apps.readiness]
+type = "exec"
+command = ["/usr/bin/curl", "-fsS", "--max-time", "3", "http://127.0.0.1:891/healthz"]
+
+[[steps.declaration.apps]]
+name = "computerd"
+command = ["/usr/local/lib/agent-sandbox/launch", "computerd"]
+user = "agentui"
+working_directory = "/run/agentui"
+startup_timeout_secs = 60
+startup_policy = "required"
+[steps.declaration.apps.readiness]
+type = "exec"
+command = ["/usr/bin/curl", "-fsS", "--max-time", "1", "http://127.0.0.1:892/healthz"]

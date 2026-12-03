@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+start=/usr/local/lib/agent-sandbox/exec-after-init
+export DISPLAY=:99 XAUTHORITY=/run/agentbrowser/Xauthority
+
+case "${1-}" in
+    xvfb)
+        # Refuse partial listen so a working filesystem socket guarantees that
+        # the server acquired all of its local transports.
+        exec "$start" -- /usr/bin/Xvfb :99 -screen 0 1440x900x24 \
+            -auth "$XAUTHORITY" -nolisten tcp -nopn -noreset +extension XTEST
+        ;;
+    wm)
+        exec "$start" --wait-x11 -- /usr/bin/openbox
+        ;;
+    browser)
+        exec "$start" --wait-x11 -- /usr/local/bin/space-chromium \
+            --display=:99 --no-sandbox --disable-dev-shm-usage \
+            --no-first-run --no-default-browser-check --disable-background-networking \
+            --proxy-server=http://127.0.0.1:893 '--proxy-bypass-list=<-loopback>' \
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+            --user-data-dir=/var/lib/agentbrowser/browser-profile about:blank
+        ;;
+    browserd)
+        exec "$start" -- /usr/local/bin/agent-browserd \
+            --require-init-stamp /run/agent-init/ready \
+            --bind 0.0.0.0:891 --proxy-bind 127.0.0.1:893 \
+            --cdp-url http://127.0.0.1:9222 --token-file /run/agentui/guest.token
+        ;;
+    computerd)
+        exec "$start" -- /usr/local/bin/agent-computerd \
+            --require-init-stamp /run/agent-init/ready --bind 0.0.0.0:892 \
+            --display "$DISPLAY" --xauthority "$XAUTHORITY" --token-file /run/agentui/guest.token
+        ;;
+    *) echo "usage: launch xvfb|wm|browser|browserd|computerd" >&2; exit 2 ;;
+esac

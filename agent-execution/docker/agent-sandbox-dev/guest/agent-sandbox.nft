@@ -1,0 +1,18 @@
+table inet space_agent_sandbox {
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        oifname "lo" ip daddr 127.0.0.1 tcp dport 9222 meta skuid { "agentbrowser", "agentui" } accept
+        oifname "lo" tcp dport 9222 reject with tcp reset
+
+        oifname "lo" ip daddr 127.0.0.1 tcp dport 893 meta skuid "agentbrowser" accept
+        oifname "lo" tcp dport 893 reject with tcp reset
+
+        oifname "lo" tcp dport { 891, 892 } meta skuid "agentui" accept
+        oifname "lo" tcp dport { 891, 892 } reject with tcp reset
+
+        # Chromium's only listeners used by the desktop are answered on loopback.
+        oifname "lo" ip saddr 127.0.0.1 ip daddr 127.0.0.1 tcp sport 9222 meta skuid "agentbrowser" ct direction reply ct state established accept
+        meta skuid "agentbrowser" reject
+    }
+}

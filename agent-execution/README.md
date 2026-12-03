@@ -1,6 +1,6 @@
 # Agent execution for SPACE
 
-This Cargo workspace implements phases 1 through 5 of the
+This Cargo workspace implements phases 1 through 6 of the
 [implementation plan](../implementation_plan.md). It uses Rust 1.100.0 and
 builds independently of the SPACE server workspace.
 
@@ -162,9 +162,8 @@ proxy listens on `127.0.0.1:893`. Chromium must use that proxy, with guest
 firewall rules enforcing the egress path and managed Chromium policy blocking
 local URL schemes. The download root needs write and traversal access for
 both guest services through a dedicated shared group. Keep `agentbrowser` out
-of `agentui`'s private token and spool group. The template, firewall,
-Chromium managed policy and three-account Docker deployment are phase 6
-deliverables.
+of `agentui`'s private token and spool group. The Firecracker recipe and Docker fixture share the desktop accounts, firewall,
+and Chromium managed policy.
 
 For rollback, stop the phase 4 Gateway and start the phase 3 binary with the
 same data directory. The optional browser migration has its own SQLx history.
@@ -215,6 +214,80 @@ its authority file. The display is used for input injection and clipboard tests.
 ```sh
 AGENT_TEST_X11_DISPLAY=:130 AGENT_TEST_X11_AUTHORITY=/path/to/Xauthority \
   cargo test -p agent-computerd --lib --locked xvfb_fences_input_and_serves_clipboard_and_cancel_receipts -- --ignored
+```
+
+## Build and publish the agent desktop template
+
+Build the three binaries for the Linux guest architecture. From
+`agent-execution/`, package the binaries and shared guest setup files into
+a deterministic TAR:
+
+```sh
+cargo build --release --locked -p agent-browserd -p agent-computerd -p agent-guest-ctl
+cargo run --locked -p agent-tool-gateway --bin publish_template -- \
+  pack --bin-dir target/release --output /tmp/agent-sandbox.tar
+```
+
+An authorized builder operator uploads the TAR through build-manager
+`UploadBlob` using the deployment's internal TLS identity. Use the returned
+SHA-256 as `AGENT_SANDBOX_BLOB_SHA256`. Set `AGENT_BROWSER_CONTENT_HASH` to
+the parent release's immutable `sha256:…` or `blake3:…` digest.
+
+```sh
+cargo run --locked -p agent-tool-gateway --bin publish_template -- submit \
+  --base "agent-browser@${AGENT_BROWSER_CONTENT_HASH}" \
+  --blob-sha256 "${AGENT_SANDBOX_BLOB_SHA256}" --dry-run
+```
+
+On an authorized deployment, set `SPACE_API_URL` and `SPACE_API_TOKEN`
+for the Admin API and run the same command without `--dry-run`. It submits
+one build and polls the job. It prints an immutable `agent-sandbox@…`
+reference on success. Use `status --job-id <id>` to check an existing job.
+Pass `--publish-tag latest` only when intentionally promoting that tag.
+Set the Gateway's `SPACE_TEMPLATE` or `SPACE_UI_TEMPLATE` to the returned
+reference.
+
+The [Firecracker recipe](../templates/firecracker/recipes/agent-sandbox.toml)
+requires a builder and worker release that supports schema-2 template apps.
+The template mounts a bounded `/tmp` tmpfs and initializes Xauthority and the
+guest firewall before `spaced` or a desktop service starts. Switch the Gateway's
+template reference back to the previous digest to roll back the selection for new
+workspaces. Existing sandboxes retain their resolved template.
+
+## Test the desktop in Docker
+
+Run the image build from the SPACE repository root:
+
+```sh
+docker build -t space-agent-sandbox-dev \
+  -f agent-execution/docker/agent-sandbox-dev/Dockerfile agent-execution
+cd agent-execution
+AGENT_E2E_DOCKER=1 cargo test --locked -p agent-tool-gateway --test docker_e2e -- --ignored --nocapture
+```
+
+The Docker suite owns its containers and binds daemon ports on host loopback.
+It requires Docker with `NET_ADMIN` and checks guest health after the shared
+firewall loads. It runs the Gateway over Native port sessions and the command
+bridge and uses a synthetic loopback site inside the guest. Set
+`AGENT_E2E_IMAGE` to use a different local image tag.
+
+The [implementation plan](../implementation_plan.md#verification-plan) lists
+the acceptance matrix. The existing protocol and Gateway tests cover Native
+idempotency, command replay, authentication and SSE contracts. The Docker suite
+adds real Chromium and X11, staged commands, artifacts, clipboard and capture
+modes, service restart recovery, and the three guest accounts. It drives the
+browser through X11 with CDP detached to verify the egress proxy and managed
+`file://` policy. The Docker backend simulates the SPACE control plane and
+sandbox lifecycle.
+
+For Firecracker verification, use an authorized bench with the immutable
+agent-sandbox release registered. The typed smoke checks boot ordering,
+workload limits, and durable suspend/restore of the desktop services. Configure
+the Native smoke runner for that bench and run from the repository root:
+
+```sh
+SPACE_SMOKE_API_SURFACE=native E2B_TEMPLATE="agent-sandbox@${AGENT_SANDBOX_CONTENT_HASH}" \
+  uv run --frozen -m space_smoke run native.agent_sandbox_desktop_restore
 ```
 
 ## SPACE client

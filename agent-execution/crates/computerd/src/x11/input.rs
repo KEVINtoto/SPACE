@@ -22,6 +22,8 @@ use crate::{
     capture::Operation,
 };
 
+const CLIPBOARD_RESTORE_GRACE_MS: u64 = 800;
+
 #[derive(Default)]
 pub(super) struct Held {
     keys: Vec<u8>,
@@ -312,9 +314,16 @@ impl Desktop {
         };
         run.check()?;
         self.clipboard_write(Some(text.to_owned()))?;
+        // Chromium checks the clipboard sequence across several reads before
+        // inserting the text. Restoring the clipboard too soon aborts the paste.
+        let minimum_delay = if restore {
+            CLIPBOARD_RESTORE_GRACE_MS
+        } else {
+            150
+        };
         let result = self
             .chord(&shortcut, 1, 0, run)
-            .and_then(|()| run.wait(self, Duration::from_millis(delay_ms.max(150))));
+            .and_then(|()| run.wait(self, Duration::from_millis(delay_ms.max(minimum_delay))));
         if restore && self.owns_clipboard()? {
             self.clipboard_write(backup)?;
         }

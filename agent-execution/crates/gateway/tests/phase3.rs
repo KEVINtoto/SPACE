@@ -346,7 +346,12 @@ async fn sqlite(path: &Path) -> SqliteConnection {
 
 #[tokio::test]
 async fn staged_multi_language_calls_and_artifacts_share_the_workspace() {
-    let fixture = Fixture::start(|config| config.policy.sample_sandbox_stats = true).await;
+    let fixture = Fixture::start(|config| {
+        config.policy.sample_sandbox_stats = true;
+        // Local Mock SPACE shares the host UID's RLIMIT_NPROC accounting.
+        config.quotas.process_tasks = 4096;
+    })
+    .await;
     let code = "printf source_fixture_marker > retained.txt; cat seed.txt; cat retained.txt";
     let mut first = input("staged", "shared", "shell", code);
     first["files"] = json!([{"path":"seed.txt","data_base64":"aW5wdXQ6"}]);

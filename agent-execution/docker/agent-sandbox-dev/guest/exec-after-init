@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+
+if [ ! -f /run/agent-init/ready ]; then
+    echo "desktop isolation initialization has not succeeded" >&2
+    exit 1
+fi
+
+if [ "${1-}" = --wait-x11 ]; then
+    shift
+    # Check a live Xvfb socket whose peer owns the authority file before
+    # starting browser clients. A leftover socket does not satisfy readiness.
+    /usr/bin/python3 - <<'PY'
+import os
+import socket
+import struct
+import time
+
+uid = os.stat("/run/agentbrowser/Xauthority").st_uid
+deadline = time.monotonic() + 30
+while time.monotonic() < deadline:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(0.2)
+            connection.connect("/tmp/.X11-unix/X99")
+            _, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII")
+            ))
+            if peer_uid == uid:
+                break
+    except OSError:
+        pass
+    time.sleep(0.1)
+else:
+    raise SystemExit("the authorized X11 server did not become ready")
+PY
+fi
+
+[ "${1-}" = -- ] && [ "$#" -ge 2 ] || {
+    echo "usage: exec-after-init [--wait-x11] -- command [argument ...]" >&2
+    exit 2
+}
+shift
+exec "$@"

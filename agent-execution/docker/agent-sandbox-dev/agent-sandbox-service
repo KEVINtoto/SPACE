@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+
+runtime=/run/agent-sandbox-supervisor
+
+probe() {
+    local url
+    case "$1" in
+        browser) url=http://127.0.0.1:9222/json/version ;;
+        browserd) url=http://127.0.0.1:891/healthz ;;
+        computerd) url=http://127.0.0.1:892/healthz ;;
+        *) return 2 ;;
+    esac
+    setpriv --reuid agentui --regid agentui --init-groups \
+        curl --noproxy '*' --max-time 1 -fsS -o /dev/null "$url"
+}
+
+if ((EUID != 0)); then
+    echo "agent-sandbox-service requires root" >&2
+    exit 1
+fi
+
+if [[ $# == 1 && $1 == health ]]; then
+    test -f /run/agent-init/ready
+    probe browserd
+    probe computerd
+    exit 0
+fi
+
+if [[ $# != 2 || $1 != restart ]] || [[ $2 != @(browser|browserd|computerd) ]]; then
+    echo "Usage: agent-sandbox-service health | restart browser|browserd|computerd" >&2
+    exit 2
+fi
+
+service=$2
+exec {lock_fd}>"$runtime/$service.restart.lock"
+flock -w 30 -x "$lock_fd"
+read -r previous < "$runtime/$service.pid"
+[[ $previous =~ ^[1-9][0-9]*$ && $previous != 1 ]]
+kill -TERM -- "-$previous"
+
+deadline=$((SECONDS + 30))
+while ((SECONDS < deadline)); do
+    current=
+    if read -r current 2>/dev/null < "$runtime/$service.pid" \
+        && [[ $current != "$previous" ]] && probe "$service" 2>/dev/null; then
+        exit 0
+    fi
+    sleep 0.2
+done
+echo "Desktop service did not become ready: $service" >&2
+exit 1
