@@ -1,45 +1,36 @@
-mod actions;
-
 use std::{
     panic::AssertUnwindSafe,
-    path::{Path as FsPath, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use agent_sandbox_protocol::{
     ToolError, ToolErrorCode,
-    guest::{
-        ActionOutcome, AuthState, BRIDGE_MAX_BYTES, BrowserActionRequest, BrowserPolicy,
-        GUEST_TOKEN_HEADER,
-    },
+    guest::{ActionOutcome, AuthState, BRIDGE_MAX_BYTES, BrowserActionRequest, BrowserPolicy},
     policy::MAX_TIMEOUT_MS,
 };
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Request, State, rejection::JsonRejection},
-    http::{HeaderMap, StatusCode, header},
-    middleware::{self, Next},
-    response::{IntoResponse, Response},
+    extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
+    http::StatusCode,
+    middleware,
+    response::Response,
     routing::{get, post, put},
 };
 use futures_util::FutureExt;
 use serde_json::json;
-use subtle::ConstantTimeEq;
-use tokio::{
-    fs::File,
-    io::AsyncReadExt,
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use uuid::Uuid;
 
-use self::actions::{
-    Actions, Admission, Cancellation, CompletionRx, RegistryError, StoredReceipt, failed,
-};
 use crate::{
     backend::BrowserBackend,
     egress_proxy::{EgressProxy, PolicyInstallError},
+};
+use agent_guest_ctl::service::{
+    Actions, Admission, Cancellation, StoredReceipt, authenticate, failed, fault, json_response,
+    registry_fault, wait_result,
 };
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -48,7 +39,6 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 struct Server {
     backend: Arc<dyn BrowserBackend>,
     egress: EgressProxy,
-    token_file: PathBuf,
     boot_id: Uuid,
     actions: Mutex<Actions>,
     shutdown: CancellationToken,
@@ -66,7 +56,6 @@ pub fn router(
     let server = Arc::new(Server {
         backend,
         egress,
-        token_file,
         boot_id,
         actions: Mutex::new(Actions::new(boot_id)),
         shutdown,
@@ -78,51 +67,12 @@ pub fn router(
         .route("/browser/action", post(action))
         .route("/actions/{id_and_operation}", post(cancel))
         .fallback(|| async { StatusCode::NOT_FOUND })
-        .layer(middleware::from_fn_with_state(server.clone(), authenticate));
+        .layer(middleware::from_fn_with_state(token_file, authenticate));
     Router::new()
         .route("/healthz", get(health))
         .nest("/v1", protected)
         .layer(DefaultBodyLimit::max(BRIDGE_MAX_BYTES))
         .with_state(server)
-}
-
-async fn authenticate(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
-    let Some(expected) = read_token(&server.token_file).await else {
-        return fault(StatusCode::SERVICE_UNAVAILABLE, "TOKEN_NOT_PROVISIONED");
-    };
-    if !authorized(request.headers(), &expected) {
-        return fault(StatusCode::UNAUTHORIZED, "UNAUTHORIZED");
-    }
-    next.run(request).await
-}
-
-async fn read_token(file: &FsPath) -> Option<[u8; 64]> {
-    let mut bytes = Vec::with_capacity(66);
-    File::open(file)
-        .await
-        .ok()?
-        .take(66)
-        .read_to_end(&mut bytes)
-        .await
-        .ok()?;
-    let value = bytes.strip_suffix(b"\n").unwrap_or(&bytes);
-    if value
-        .iter()
-        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    {
-        value.try_into().ok()
-    } else {
-        None
-    }
-}
-
-fn authorized(headers: &HeaderMap, expected: &[u8; 64]) -> bool {
-    let all = headers.get_all(GUEST_TOKEN_HEADER);
-    let mut supplied = all.iter();
-    let Some(value) = supplied.next() else {
-        return false;
-    };
-    supplied.next().is_none() && bool::from(expected.as_slice().ct_eq(value.as_bytes()))
 }
 
 async fn health(State(server): State<Arc<Server>>) -> Response {
@@ -313,32 +263,6 @@ impl Server {
             Ok(Ok(()))
         )
     }
-}
-
-async fn wait_result(mut result: CompletionRx) -> Response {
-    if result.wait_for(Option::is_some).await.is_err() {
-        return fault(StatusCode::SERVICE_UNAVAILABLE, "OUTCOME_UNKNOWN");
-    }
-    result.borrow().as_ref().expect("result ready").response()
-}
-
-fn registry_fault(error: RegistryError) -> Response {
-    let (status, code) = match error {
-        RegistryError::BadId => (StatusCode::BAD_REQUEST, "INVALID_ACTION_ID"),
-        RegistryError::Capacity => (StatusCode::SERVICE_UNAVAILABLE, "ACTION_CAPACITY"),
-        RegistryError::InFlight => (StatusCode::CONFLICT, "IN_FLIGHT"),
-        RegistryError::Expired => (StatusCode::CONFLICT, "ACTION_RECEIPT_EXPIRED"),
-        RegistryError::Unconfirmed => (StatusCode::SERVICE_UNAVAILABLE, "ACTION_RECOVERY_REQUIRED"),
-    };
-    fault(status, code)
-}
-
-fn fault(status: StatusCode, code: &'static str) -> Response {
-    json_response(status, json!({"code": code}))
-}
-
-fn json_response(status: StatusCode, value: impl serde::Serialize) -> Response {
-    (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
 #[cfg(test)]

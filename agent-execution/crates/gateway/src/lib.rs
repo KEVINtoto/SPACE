@@ -27,5 +27,6 @@ pub use state::{CancelResult, Gateway};
 pub use workspace::{SandboxRole, Workspace, WorkspaceAction, WorkspaceSandbox};
 
 pub const RUN_CODE_SCHEMA: &str = include_str!("../../../schemas/run_code.schema.json");
+pub const RUN_COMPUTER_SCHEMA: &str = include_str!("../../../schemas/run_computer.schema.json");
 pub const RUN_BROWSER_SCHEMA: &str = include_str!("../../../schemas/run_browser.schema.json");
 pub const TOOL_RESULT_SCHEMA: &str = include_str!("../../../schemas/tool_result.schema.json");

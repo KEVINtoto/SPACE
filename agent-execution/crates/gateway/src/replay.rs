@@ -1,8 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use agent_sandbox_protocol::{
-    ArtifactRef, ProcessOutcome, RunCodeResult, ToolCallResponse, ToolCallStatus, ToolErrorCode,
-    ToolUsage, tools::OutputTruncationReason,
+    ArtifactRef, FrameToken, ProcessOutcome, RunCodeResult, ToolCallResponse, ToolCallStatus,
+    ToolErrorCode, ToolUsage, tools::OutputTruncationReason,
 };
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
@@ -78,6 +78,8 @@ pub(crate) struct ReplayRecord {
     code: Option<CodeReplay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser: Option<BrowserReplay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    computer_frame: Option<FrameToken>,
     artifacts: Vec<ArtifactRef>,
     error: Option<(ToolErrorCode, bool)>,
     usage: ToolUsage,
@@ -122,6 +124,7 @@ impl ReplayRecord {
             status: response.status,
             code,
             browser,
+            computer_frame: get("frame_id").and_then(|value| value.parse().ok()),
             artifacts: response.artifacts.clone(),
             error: response
                 .error
@@ -134,6 +137,8 @@ impl ReplayRecord {
     pub(crate) fn into_response(self, row: CallRow) -> ToolCallResponse {
         let result = if let Some(browser) = self.browser {
             json!(browser)
+        } else if let Some(frame_id) = self.computer_frame {
+            json!({"frame_id": frame_id})
         } else if let Some(code) = self.code {
             serde_json::to_value(RunCodeResult {
                 outcome: code.outcome,

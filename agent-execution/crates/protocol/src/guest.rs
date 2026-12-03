@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{BrowserAction, ToolError};
+use crate::{
+    BrowserAction, ComputerAction, FrameCaptureOptions, FrameFenceMode, FrameToken, ToolError,
+};
 
 pub const GUEST_TOKEN_HEADER: &str = "x-agent-guest-token";
 pub const GUEST_TOKEN_FILE: &str = "/run/agentui/guest.token";
@@ -76,17 +78,17 @@ pub enum BrowserArtifact {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ActionReceipt {
+pub struct ActionReceipt<T = BrowserActionResponse> {
     pub action_id: Uuid,
     pub boot_id: Uuid,
     #[serde(flatten)]
-    pub outcome: ActionOutcome,
+    pub outcome: ActionOutcome<T>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
-pub enum ActionOutcome {
-    Succeeded { response: BrowserActionResponse },
+pub enum ActionOutcome<T = BrowserActionResponse> {
+    Succeeded { response: T },
     Failed { error: ToolError },
     NotFound,
 }
@@ -102,4 +104,100 @@ pub struct AuthState {
 pub struct BrowserPolicy {
     pub version: String,
     pub egress: Value,
+}
+
+pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
+pub const MAX_COMPUTER_FRAME_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_COMPUTER_FRAMES: u32 = 10;
+pub const MIN_COMPUTER_INTERVAL_MS: u64 = 100;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputerActionRequest {
+    pub action_id: Uuid,
+    pub boot_id: Uuid,
+    pub expected_frame_id: Option<FrameToken>,
+    pub frame_fence: FrameFenceMode,
+    pub capture: FrameCaptureOptions,
+    pub settle_timeout_ms: u64,
+    pub interval_ms: u64,
+    pub max_frames: u32,
+    pub max_frame_bytes: usize,
+    pub timeout_ms: u64,
+    #[serde(flatten)]
+    pub action: ComputerAction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputerActionResponse {
+    pub result: ComputerResult,
+    pub frames: Vec<ComputerFrame>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct ComputerResult {
+    pub frame_id: Option<FrameToken>,
+    pub settled: Option<bool>,
+    pub diff_ratio: Option<f64>,
+    pub changed_bbox: Option<FrameBounds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clipboard: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActiveWindow {
+    pub id: u32,
+    pub title: String,
+    pub bounds: FrameBounds,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputerFrame {
+    pub frame_id: FrameToken,
+    pub width: u32,
+    pub height: u32,
+    pub active_window: Option<ActiveWindow>,
+    pub data_base64: String,
+}
+
+impl ComputerActionRequest {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !(1..=crate::policy::MAX_TIMEOUT_MS).contains(&self.timeout_ms)
+            || self.settle_timeout_ms > crate::policy::MAX_TIMEOUT_MS
+            || !(MIN_COMPUTER_INTERVAL_MS..=crate::policy::MAX_TIMEOUT_MS)
+                .contains(&self.interval_ms)
+            || !(1..=MAX_COMPUTER_FRAMES).contains(&self.max_frames)
+            || !(1..=MAX_COMPUTER_FRAME_BYTES).contains(&self.max_frame_bytes)
+        {
+            return Err("invalid computer capture limits");
+        }
+        let valid = match &self.action {
+            ComputerAction::Type { text, delay_ms, .. } => {
+                text.len() <= MAX_CLIPBOARD_BYTES && *delay_ms <= crate::policy::MAX_TIMEOUT_MS
+            }
+            ComputerAction::ClipboardWrite { text } => text.len() <= MAX_CLIPBOARD_BYTES,
+            ComputerAction::Key {
+                repeat, hold_ms, ..
+            }
+            | ComputerAction::KeyCombo {
+                repeat, hold_ms, ..
+            } => (1..=100).contains(repeat) && *hold_ms <= crate::policy::MAX_TIMEOUT_MS,
+            ComputerAction::Scroll { dx, dy, .. } => {
+                dx.unsigned_abs() <= 10_000 && dy.unsigned_abs() <= 10_000
+            }
+            ComputerAction::Wait { duration_ms } => *duration_ms <= crate::policy::MAX_TIMEOUT_MS,
+            _ => true,
+        };
+        if !valid {
+            return Err("computer action exceeds its input limits");
+        }
+        Ok(())
+    }
 }

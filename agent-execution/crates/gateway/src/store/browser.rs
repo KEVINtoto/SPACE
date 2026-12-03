@@ -2,7 +2,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::{Store, StoreError};
-use crate::SandboxRole;
+use crate::{SandboxRole, transport::GuestService};
 
 #[derive(FromRow)]
 pub(crate) struct PendingUiAction {
@@ -16,8 +16,20 @@ impl PendingUiAction {
         self.boot_id.parse().map_err(|_| StoreError::Stale)
     }
 
+    pub fn service(&self) -> GuestService {
+        if self.action_id.starts_with("computer:") {
+            GuestService::Computer
+        } else {
+            GuestService::Browser
+        }
+    }
+
     pub fn action_id(&self) -> Result<Uuid, StoreError> {
-        self.action_id.parse().map_err(|_| StoreError::Stale)
+        self.action_id
+            .strip_prefix("computer:")
+            .unwrap_or(&self.action_id)
+            .parse()
+            .map_err(|_| StoreError::Stale)
     }
 }
 
@@ -87,6 +99,7 @@ impl Store {
         &self,
         workspace: &str,
         sandbox: &str,
+        service: GuestService,
         boot: Uuid,
         id: Uuid,
     ) -> Result<(), StoreError> {
@@ -97,20 +110,33 @@ impl Store {
         .bind(workspace)
         .bind(sandbox)
         .bind(boot.to_string())
-        .bind(id.to_string())
+        .bind(stored_action_id(service, id))
         .execute(&self.pool)
         .await?;
         Ok(())
     }
 
-    pub async fn clear_ui_action(&self, workspace: &str, id: Uuid) -> Result<(), StoreError> {
+    pub async fn clear_ui_action(
+        &self,
+        workspace: &str,
+        service: GuestService,
+        id: Uuid,
+    ) -> Result<(), StoreError> {
         sqlx::query(sql!(
             "DELETE FROM pending_ui_actions WHERE workspace_id = ? AND action_id = ?"
         ))
         .bind(workspace)
-        .bind(id.to_string())
+        .bind(stored_action_id(service, id))
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+}
+
+fn stored_action_id(service: GuestService, id: Uuid) -> String {
+    match service {
+        GuestService::Browser => id.to_string(),
+        // An older Gateway fails closed on this marker until phase 5 can reconcile it.
+        GuestService::Computer => format!("computer:{id}"),
     }
 }

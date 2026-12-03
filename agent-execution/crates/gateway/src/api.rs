@@ -18,8 +18,9 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Gateway, GatewayError, HttpAuth, RUN_BROWSER_SCHEMA, RUN_CODE_SCHEMA, TOOL_RESULT_SCHEMA,
-    WorkspaceAction, error::tool_error, mcp::streamable_http, state::validate_id, tools::ToolInput,
+    Gateway, GatewayError, HttpAuth, RUN_BROWSER_SCHEMA, RUN_CODE_SCHEMA, RUN_COMPUTER_SCHEMA,
+    TOOL_RESULT_SCHEMA, WorkspaceAction, error::tool_error, mcp::streamable_http,
+    state::validate_id, tools::ToolInput,
 };
 
 const MAX_TOOL_BODY: usize = MAX_FILE_BYTES * 6 + (MAX_BATCH_BYTES * 4 / 3) + 2 * 1024 * 1024;
@@ -55,12 +56,15 @@ pub(crate) static CODE_SCHEMA: LazyLock<Value> =
 pub(crate) static BROWSER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(RUN_BROWSER_SCHEMA).expect("generated run_browser schema")
 });
+pub(crate) static COMPUTER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(RUN_COMPUTER_SCHEMA).expect("generated run_computer schema")
+});
 pub(crate) static RESULT_SCHEMA: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(TOOL_RESULT_SCHEMA).expect("generated result schema"));
 
 async fn schemas() -> Json<Value> {
     Json(
-        json!({ "run_code": &*CODE_SCHEMA, "run_browser": &*BROWSER_SCHEMA, "tool_result": &*RESULT_SCHEMA }),
+        json!({ "run_code": &*CODE_SCHEMA, "run_browser": &*BROWSER_SCHEMA, "run_computer": &*COMPUTER_SCHEMA, "tool_result": &*RESULT_SCHEMA }),
     )
 }
 

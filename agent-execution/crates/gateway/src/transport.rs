@@ -25,7 +25,6 @@ use uuid::Uuid;
 use crate::{Gateway, GatewayError, GuestTransportMode, SandboxRole};
 
 const AGENT_UI: &str = "agentui";
-const BROWSER_PORT: u16 = 891;
 const BRIDGE_BINARY: &str = "/usr/local/bin/agent-guest-ctl";
 const BRIDGE_ADMIN_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -33,7 +32,9 @@ const BRIDGE_ADMIN_TIMEOUT: Duration = Duration::from_secs(12);
 pub(crate) struct GuestWorkspace {
     sandbox: String,
     token: Option<String>,
-    port: Option<Session>,
+    browser_port: Option<Session>,
+    computer_port: Option<Session>,
+    pub next_computer_action: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -48,8 +49,38 @@ enum Health {
     Unavailable,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GuestService {
+    Browser,
+    Computer,
+}
+
+impl GuestService {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Browser => "browser",
+            Self::Computer => "computer",
+        }
+    }
+
+    fn port(self) -> u16 {
+        match self {
+            Self::Browser => 891,
+            Self::Computer => 892,
+        }
+    }
+
+    fn starting(self) -> &'static str {
+        match self {
+            Self::Browser => "BROWSER_NOT_READY",
+            Self::Computer => "COMPUTER_NOT_READY",
+        }
+    }
+}
+
 #[derive(Clone)]
-pub(crate) struct BrowserConnection {
+pub(crate) struct GuestConnection {
+    pub service: GuestService,
     space: SpaceClient,
     pub sandbox: String,
     channel: Channel,
@@ -67,12 +98,12 @@ pub(crate) enum GuestOperation {
 }
 
 impl GuestOperation {
-    fn route(self) -> (Method, String) {
+    fn route(self, service: GuestService) -> (Method, String) {
         match self {
             Self::Health => (Method::GET, "/healthz".to_owned()),
             Self::Verify => (Method::GET, "/v1/auth/verify".to_owned()),
             Self::SetPolicy => (Method::PUT, "/v1/policy".to_owned()),
-            Self::Action(_) => (Method::POST, "/v1/browser/action".to_owned()),
+            Self::Action(_) => (Method::POST, format!("/v1/{}/action", service.name())),
             Self::Cancel(id) => (Method::POST, format!("/v1/actions/{id}:cancel")),
         }
     }
@@ -115,17 +146,8 @@ impl Gateway {
         sandbox: &str,
         role: SandboxRole,
         workspace: &mut GuestWorkspace,
-    ) -> Result<BrowserConnection, GatewayError> {
-        if workspace.sandbox != sandbox {
-            *workspace = GuestWorkspace {
-                sandbox: sandbox.to_owned(),
-                ..Default::default()
-            };
-        }
+    ) -> Result<GuestConnection, GatewayError> {
         let deadline = Instant::now() + self.0.config.operation_timeout;
-        let channel = timeout_at(deadline, self.browser_channel(sandbox, workspace))
-            .await
-            .map_err(|_| GatewayError::Unavailable)??;
         let egress = match role {
             SandboxRole::Unified => self
                 .0
@@ -141,34 +163,10 @@ impl Gateway {
             serde_json::to_vec(&egress).map_err(|_| GatewayError::Internal)?,
         ));
         timeout_at(deadline, async {
-            let mut connection = BrowserConnection {
-                space: self.0.space.clone(),
-                sandbox: sandbox.to_owned(),
-                channel,
-                token: workspace.token.clone(),
-                auth: AuthState {
-                    ok: false,
-                    policy_version: None,
-                    boot_id: Uuid::nil(),
-                },
-            };
-            let mut auth = if connection.token.is_some() {
-                connection.verify().await?
-            } else {
-                None
-            };
-            if auth.is_none() {
-                let mut bytes = [0u8; 32];
-                getrandom::fill(&mut bytes).map_err(|_| GatewayError::Internal)?;
-                let token = hex::encode(bytes);
-                connection
-                    .write_guest_file(GUEST_TOKEN_FILE, token.as_bytes(), AGENT_UI, false)
-                    .await?;
-                connection.token = Some(token);
-                auth = connection.verify().await?;
-                workspace.token.clone_from(&connection.token);
-            }
-            let mut auth = auth.ok_or(GatewayError::Unavailable)?;
+            let mut connection = self
+                .prepare_guest(sandbox, GuestService::Browser, workspace)
+                .await?;
+            let mut auth = connection.auth.clone();
             if auth.policy_version.as_deref() != Some(&version) {
                 let body = serde_json::to_vec(&BrowserPolicy {
                     version: version.clone(),
@@ -197,21 +195,78 @@ impl Gateway {
         .map_err(|_| GatewayError::Unavailable)?
     }
 
-    async fn browser_channel(
+    pub(crate) async fn prepare_guest(
         &self,
         sandbox: &str,
+        service: GuestService,
         workspace: &mut GuestWorkspace,
+    ) -> Result<GuestConnection, GatewayError> {
+        if workspace.sandbox != sandbox {
+            *workspace = GuestWorkspace {
+                sandbox: sandbox.to_owned(),
+                ..Default::default()
+            };
+        }
+        let port = match service {
+            GuestService::Browser => &mut workspace.browser_port,
+            GuestService::Computer => &mut workspace.computer_port,
+        };
+        let deadline = Instant::now() + self.0.config.operation_timeout;
+        let channel = timeout_at(deadline, self.guest_channel(sandbox, service, port))
+            .await
+            .map_err(|_| GatewayError::Unavailable)??;
+        timeout_at(deadline, async {
+            let mut connection = GuestConnection {
+                service,
+                space: self.0.space.clone(),
+                sandbox: sandbox.to_owned(),
+                channel,
+                token: workspace.token.clone(),
+                auth: AuthState {
+                    ok: false,
+                    policy_version: None,
+                    boot_id: Uuid::nil(),
+                },
+            };
+            let mut auth = if connection.token.is_some() {
+                connection.verify().await?
+            } else {
+                None
+            };
+            if auth.is_none() {
+                let mut bytes = [0u8; 32];
+                getrandom::fill(&mut bytes).map_err(|_| GatewayError::Internal)?;
+                let token = hex::encode(bytes);
+                connection
+                    .write_guest_file(GUEST_TOKEN_FILE, token.as_bytes(), AGENT_UI, false)
+                    .await?;
+                connection.token = Some(token);
+                auth = connection.verify().await?;
+                workspace.token.clone_from(&connection.token);
+            }
+            connection.auth = auth.ok_or(GatewayError::Unavailable)?;
+            Ok(connection)
+        })
+        .await
+        .map_err(|_| GatewayError::Unavailable)?
+    }
+
+    async fn guest_channel(
+        &self,
+        sandbox: &str,
+        service: GuestService,
+        port: &mut Option<Session>,
     ) -> Result<Channel, GatewayError> {
         let mode = self.0.config.guest_transport;
         if mode != GuestTransportMode::CommandBridgeOnly {
-            let mut current = workspace.port.take();
+            let mut current = port.take();
             for _ in 0..2 {
                 let lease = self
                     .0
                     .space
                     .prepare_port_session(
                         sandbox,
-                        BROWSER_PORT,
+                        service.port(),
                         current.as_ref(),
                         &format!("agent-port:{}", Uuid::now_v7()),
                     )
@@ -224,16 +279,16 @@ impl Gateway {
                     Err(error) => return Err(error.into()),
                 };
                 let channel = Channel::Port(Box::new(session.clone()));
-                let mut health = self.browser_health(sandbox, &channel).await;
+                let mut health = self.guest_health(sandbox, service, &channel).await;
                 loop {
                     match health {
                         Health::Ready => {
-                            workspace.port = Some(session);
+                            *port = Some(session);
                             return Ok(channel);
                         }
                         Health::Starting => {
                             sleep(Duration::from_millis(250)).await;
-                            health = self.browser_health(sandbox, &channel).await;
+                            health = self.guest_health(sandbox, service, &channel).await;
                         }
                         Health::Unavailable => break,
                     }
@@ -244,41 +299,54 @@ impl Gateway {
                 }
             }
             if mode == GuestTransportMode::PortSessionOnly {
-                return self.wait_browser_health(sandbox, workspace).await;
+                return self.wait_guest_health(sandbox, service, port).await;
             }
         }
         let bridge = Channel::Bridge;
-        while !matches!(self.browser_health(sandbox, &bridge).await, Health::Ready) {
+        while !matches!(
+            self.guest_health(sandbox, service, &bridge).await,
+            Health::Ready
+        ) {
             sleep(Duration::from_millis(250)).await;
         }
         Ok(bridge)
     }
 
-    async fn wait_browser_health(
+    async fn wait_guest_health(
         &self,
         sandbox: &str,
-        workspace: &mut GuestWorkspace,
+        service: GuestService,
+        port: &mut Option<Session>,
     ) -> Result<Channel, GatewayError> {
         let session = self
             .0
             .space
             .prepare_port_session(
                 sandbox,
-                BROWSER_PORT,
+                service.port(),
                 None,
                 &format!("agent-port:{}", Uuid::now_v7()),
             )
             .await?;
         let channel = Channel::Port(Box::new(session.clone()));
-        while !matches!(self.browser_health(sandbox, &channel).await, Health::Ready) {
+        while !matches!(
+            self.guest_health(sandbox, service, &channel).await,
+            Health::Ready
+        ) {
             sleep(Duration::from_millis(250)).await;
         }
-        workspace.port = Some(session);
+        *port = Some(session);
         Ok(channel)
     }
 
-    async fn browser_health(&self, sandbox: &str, channel: &Channel) -> Health {
-        let connection = BrowserConnection {
+    async fn guest_health(
+        &self,
+        sandbox: &str,
+        service: GuestService,
+        channel: &Channel,
+    ) -> Health {
+        let connection = GuestConnection {
+            service,
             space: self.0.space.clone(),
             sandbox: sandbox.to_owned(),
             channel: channel.clone(),
@@ -302,7 +370,7 @@ impl Gateway {
             }
             Ok(Ok(reply))
                 if reply.status_code == StatusCode::SERVICE_UNAVAILABLE.as_u16()
-                    && reply.body["code"] == "BROWSER_NOT_READY" =>
+                    && reply.body["code"] == service.starting() =>
             {
                 Health::Starting
             }
@@ -324,7 +392,7 @@ fn port_unavailable(error: &SpaceError) -> bool {
     })
 }
 
-impl BrowserConnection {
+impl GuestConnection {
     async fn verify(&self) -> Result<Option<AuthState>, GatewayError> {
         let reply = match self
             .call(GuestOperation::Verify, Vec::new(), BRIDGE_ADMIN_TIMEOUT)
@@ -368,7 +436,7 @@ impl BrowserConnection {
             .space
             .prepare_port_session(
                 &self.sandbox,
-                BROWSER_PORT,
+                self.service.port(),
                 None,
                 &format!("agent-port:{}", Uuid::now_v7()),
             )
@@ -397,7 +465,7 @@ impl BrowserConnection {
         operation: GuestOperation,
         body: Vec<u8>,
     ) -> Result<BridgeReply, GuestTransportError> {
-        let (method, path) = operation.route();
+        let (method, path) = operation.route(self.service);
         let mut request = Request::builder().method(method).uri(path);
         if !matches!(operation, GuestOperation::Health) {
             let token = self
@@ -458,7 +526,7 @@ impl BrowserConnection {
         let mut argv = vec![
             BRIDGE_BINARY.to_owned(),
             "--service".to_owned(),
-            "browser".to_owned(),
+            self.service.name().to_owned(),
             "--op".to_owned(),
             operation.bridge_op().to_owned(),
         ];

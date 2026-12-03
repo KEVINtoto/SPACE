@@ -2,10 +2,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use agent_sandbox_protocol::{
     BrowserAction,
-    guest::{ActionReceipt, BrowserActionResponse},
+    guest::{ActionReceipt, BrowserActionResponse, GUEST_TOKEN_HEADER},
 };
 use async_trait::async_trait;
-use axum::body::{Body, to_bytes};
+use axum::{
+    body::{Body, to_bytes},
+    extract::Request,
+    http::header,
+};
 use serde::de::DeserializeOwned;
 use tempfile::TempDir;
 use tower::ServiceExt;

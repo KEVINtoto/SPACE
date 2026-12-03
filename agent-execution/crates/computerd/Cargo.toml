@@ -1,0 +1,28 @@
+[package]
+name = "agent-computerd"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-guest-ctl = { path = "../guest-ctl" }
+agent-sandbox-protocol.workspace = true
+async-trait = "0.1"
+axum.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+png = "0.18"
+rustix = { workspace = true, features = ["net"] }
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["fs", "net", "signal", "sync"] }
+tokio-util.workspace = true
+uuid.workspace = true
+x11rb = { version = "0.13.2", features = ["xtest"] }
+xkeysym = "0.2.1"
+
+[dev-dependencies]
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }
