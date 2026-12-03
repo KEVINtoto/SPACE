@@ -39,7 +39,8 @@
       "default": [],
       "items": {
         "$ref": "#/$defs/CodeInputFile"
-      }
+      },
+      "maxItems": 256
     },
     "import_artifacts": {
       "type": "array",

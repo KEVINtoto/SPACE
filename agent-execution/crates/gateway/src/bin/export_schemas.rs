@@ -1,7 +1,7 @@
 use std::{error::Error, fs, path::Path};
 
 use agent_sandbox_protocol::{RunBrowserInput, RunCodeInput, RunComputerInput, ToolCallResponse};
-use schemars::schema_for;
+use schemars::{generate::SchemaSettings, schema_for};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let check = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
@@ -17,7 +17,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("run_code.schema.json", schema_for!(RunCodeInput)),
         ("run_browser.schema.json", schema_for!(RunBrowserInput)),
         ("run_computer.schema.json", schema_for!(RunComputerInput)),
-        ("tool_result.schema.json", schema_for!(ToolCallResponse)),
+        (
+            "tool_result.schema.json",
+            SchemaSettings::draft2020_12()
+                .for_serialize()
+                .into_generator()
+                .into_root_schema_for::<ToolCallResponse>(),
+        ),
     ];
     let mut stale = Vec::new();
     for (name, schema) in schemas {

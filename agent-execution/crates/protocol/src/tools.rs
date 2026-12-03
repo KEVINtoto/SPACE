@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     ArtifactImport, ProcessOutcome,
-    policy::{self, BatchSizeError, MAX_FILE_BYTES, MAX_TIMEOUT_MS},
+    policy::{self, BatchSizeError, MAX_BATCH_ENTRIES, MAX_FILE_BYTES, MAX_TIMEOUT_MS},
 };
 
 pub const DEFAULT_CWD: &str = "/home/user/workspace";
@@ -38,7 +38,8 @@ pub struct RunCodeInput {
     #[schemars(range(min = 1, max = "MAX_TIMEOUT_MS"))]
     pub timeout_ms: u64,
     /// Input files. The sum of decoded file and path bytes is limited to 3 MiB.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_input_files")]
+    #[schemars(length(max = "MAX_BATCH_ENTRIES"))]
     pub files: Vec<CodeInputFile>,
     #[serde(default)]
     pub import_artifacts: Vec<ArtifactImport>,
@@ -55,11 +56,7 @@ impl RunCodeInput {
         if !(1..=MAX_TIMEOUT_MS).contains(&self.timeout_ms) {
             return Err(CodeInputError::InvalidTimeout);
         }
-        policy::batch_size(
-            self.files
-                .iter()
-                .map(|file| (file.path.as_str(), file.data_base64.as_str())),
-        )?;
+        validate_input_files(&self.files)?;
         Ok(())
     }
 }
@@ -80,6 +77,23 @@ fn deserialize_code<'de, D: Deserializer<'de>>(de: D) -> Result<String, D::Error
         return Err(de::Error::custom(CodeInputError::CodeTooLarge));
     }
     Ok(code)
+}
+
+fn deserialize_input_files<'de, D: Deserializer<'de>>(
+    de: D,
+) -> Result<Vec<CodeInputFile>, D::Error> {
+    let files = Vec::<CodeInputFile>::deserialize(de)?;
+    validate_input_files(&files).map_err(de::Error::custom)?;
+    Ok(files)
+}
+
+fn validate_input_files(files: &[CodeInputFile]) -> Result<(), BatchSizeError> {
+    policy::batch_size(
+        files
+            .iter()
+            .map(|file| (file.path.as_str(), file.data_base64.as_str())),
+    )?;
+    Ok(())
 }
 
 fn default_cwd() -> String {
