@@ -18,6 +18,7 @@ macro_rules! sql {
     };
 }
 
+mod browser;
 mod calls;
 mod workspaces;
 
@@ -78,6 +79,13 @@ impl Store {
             .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
+        // Phase 3 validates the exact base migration history on open. Keep the
+        // additive UI schema in a separate history so Phase 3 can still open
+        // this database and serve its existing tools during a rollback.
+        sqlx::migrate!("./migrations/browser")
+            .dangerous_set_table_name("_gateway_browser_migrations")
+            .run(&pool)
+            .await?;
         Ok((Self { pool }, lock))
     }
 

@@ -80,6 +80,28 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "new_tab"
+        },
+        "viewport": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Viewport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "const": "navigate"
         },
         "url": {
@@ -356,6 +378,18 @@
       "required": [
         "action",
         "selector"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "list_downloads"
+        }
+      },
+      "required": [
+        "action"
       ]
     },
     {

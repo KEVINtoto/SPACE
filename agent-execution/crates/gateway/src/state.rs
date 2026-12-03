@@ -1,7 +1,8 @@
 use std::{fs::File, io, sync::Arc, time::Duration};
 
 use agent_sandbox_protocol::{
-    RunCodeInput, ToolCallResponse, ToolCallState, ToolCallStatus, ToolUsage,
+    RunBrowserInput, RunCodeInput, ToolCallResponse, ToolCallState, ToolCallStatus, ToolUsage,
+    envelope::SandboxUsageSnapshot,
 };
 use agent_space_client::SpaceClient;
 use dashmap::{DashMap, mapref::entry::Entry};
@@ -19,6 +20,7 @@ use crate::{
     policy::CodePaths,
     replay::ReplayRecord,
     store::{CallRow, Store},
+    tools::ToolInput,
     workspace::WorkspaceGate,
 };
 
@@ -108,43 +110,72 @@ impl Gateway {
         !self.0.shutdown.is_cancelled() && self.0.store.ping().await.is_ok()
     }
 
+    pub(crate) async fn sample_sandbox(&self, sandbox: &str) -> Option<SandboxUsageSnapshot> {
+        if !self.0.config.policy.sample_sandbox_stats {
+            return None;
+        }
+        let stats = tokio::time::timeout(
+            self.0.config.process_control_timeout,
+            self.0.space.get_stats(sandbox),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        Some(SandboxUsageSnapshot {
+            cpu_usage_usec: stats.cpu_usage_usec,
+            memory_current: stats.memory_current,
+            network_tx_bytes: stats.network_tx_bytes,
+            network_rx_bytes: stats.network_rx_bytes,
+        })
+    }
+
     pub async fn get_artifact(&self, id: &str) -> Result<Artifact, GatewayError> {
         validate_id(id, "invalid artifact ID")?;
         Ok(self.0.artifacts.read(self.tenant(), id).await?)
     }
 
     pub async fn run_code(&self, input: RunCodeInput) -> Result<ToolCallResponse, GatewayError> {
-        self.run_code_with_cancel(input, CancellationToken::new())
+        self.run_tool(ToolInput::Code(input), CancellationToken::new())
             .await
     }
 
-    pub(crate) async fn run_code_with_cancel(
+    pub async fn run_browser(
         &self,
-        mut input: RunCodeInput,
+        input: RunBrowserInput,
+    ) -> Result<ToolCallResponse, GatewayError> {
+        self.run_tool(ToolInput::Browser(input), CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn run_tool(
+        &self,
+        mut input: ToolInput,
         request_cancelled: CancellationToken,
     ) -> Result<ToolCallResponse, GatewayError> {
         if self.0.shutdown.is_cancelled() {
             return Err(GatewayError::Unavailable);
         }
-        validate_id(&input.session_id, "invalid session ID")?;
-        let id = input.call_id.take().unwrap_or_else(new_call_id);
+        validate_id(input.session(), "invalid session ID")?;
+        let id = input.call_id().take().unwrap_or_else(new_call_id);
         validate_id(&id, "invalid call ID")?;
         let saved = self.0.store.call(self.tenant(), &id).await?;
         let workspace = match saved {
-            Some(row) if row.session_id != input.session_id => return Err(GatewayError::Conflict),
+            Some(row) if row.session_id != input.session() => return Err(GatewayError::Conflict),
             Some(row) => row.workspace_id,
-            None => self.bind_workspace(&input.session_id, None).await?.id,
+            None => self.bind_workspace(input.session(), None).await?.id,
         };
 
         let quotas = self.0.config.quotas.clone();
-        let (input, fingerprint, paths) = tokio::task::spawn_blocking(move || {
+        let (input, fingerprint, workspace, paths) = tokio::task::spawn_blocking(move || {
             let digest = fingerprint(&workspace, &input)?;
-            let paths = CodePaths::validate(&input, &quotas);
-            Ok::<_, GatewayError>((input, digest, (workspace, paths)))
+            let paths = match &input {
+                ToolInput::Code(input) => Some(CodePaths::validate(input, &quotas)),
+                ToolInput::Browser(_) => None,
+            };
+            Ok::<_, GatewayError>((input, digest, workspace, paths))
         })
         .await
         .map_err(|_| GatewayError::Internal)??;
-        let (workspace, paths) = paths;
 
         let active = ActiveCall {
             fingerprint,
@@ -171,7 +202,13 @@ impl Gateway {
                 let row = gateway
                     .0
                     .store
-                    .admit(gateway.tenant(), &id, &workspace, &fingerprint)
+                    .admit(
+                        gateway.tenant(),
+                        &id,
+                        &workspace,
+                        input.name(),
+                        &fingerprint,
+                    )
                     .await?;
                 if row.request_fingerprint != fingerprint {
                     return Err(GatewayError::Conflict);
@@ -183,7 +220,10 @@ impl Gateway {
                     ToolCallState::Dispatched | ToolCallState::CancelRequested
                         if row.dispatched_at.is_some() =>
                     {
-                        let response = gateway.recover_interrupted_call(&row).await;
+                        let response = match input {
+                            ToolInput::Code(_) => gateway.recover_interrupted_call(&row).await,
+                            ToolInput::Browser(_) => crate::tools::interrupted_browser_call(&row),
+                        };
                         gateway.finish(response).await
                     }
                     ToolCallState::CancelRequested => {
@@ -205,7 +245,23 @@ impl Gateway {
                             let _ = gateway.0.store.request_cancel(&id).await;
                             active.cancel.cancel();
                         };
-                        let execution = gateway.execute_code(&row, input, paths, &active.cancel);
+                        let execution = async {
+                            match input {
+                                ToolInput::Code(input) => {
+                                    gateway
+                                        .execute_code(
+                                            &row,
+                                            input,
+                                            paths.expect("code inputs have path validation"),
+                                            &active.cancel,
+                                        )
+                                        .await
+                                }
+                                ToolInput::Browser(input) => {
+                                    gateway.execute_browser(&row, input, &active.cancel).await
+                                }
+                            }
+                        };
                         tokio::pin!(execution, cancelled);
                         let response = tokio::select! {
                             biased;
@@ -417,7 +473,7 @@ fn status_label(status: ToolCallStatus) -> &'static str {
     }
 }
 
-fn fingerprint(workspace: &str, input: &RunCodeInput) -> Result<[u8; 32], GatewayError> {
+fn fingerprint(workspace: &str, input: &ToolInput) -> Result<[u8; 32], GatewayError> {
     struct Hasher(Sha256);
     impl io::Write for Hasher {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -429,10 +485,17 @@ fn fingerprint(workspace: &str, input: &RunCodeInput) -> Result<[u8; 32], Gatewa
         }
     }
     let mut hash = Hasher(Sha256::new());
-    serde_json::to_writer(
-        &mut hash,
-        &("run_code", &input.session_id, workspace, input),
-    )
+    let prefix = (input.name(), input.session(), workspace);
+    match input {
+        ToolInput::Code(input) => {
+            serde_json::to_writer(&mut hash, &(prefix.0, prefix.1, prefix.2, input))
+        }
+        ToolInput::Browser(input) => {
+            let mut document = serde_json::to_value(input).map_err(|_| GatewayError::Internal)?;
+            document.sort_all_objects();
+            serde_json::to_writer(&mut hash, &(prefix.0, prefix.1, prefix.2, document))
+        }
+    }
     .map_err(|_| GatewayError::Internal)?;
     Ok(hash.0.finalize().into())
 }

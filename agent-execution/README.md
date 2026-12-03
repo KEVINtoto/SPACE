@@ -1,27 +1,41 @@
 # Agent execution for SPACE
 
-This Cargo workspace implements phases 1 through 3 of the
+This Cargo workspace implements phases 1 through 4 of the
 [implementation plan](../implementation_plan.md). It uses Rust 1.100.0 and
 builds independently of the SPACE server workspace.
 
 | Crate | Responsibility |
 | --- | --- |
 | `agent-sandbox-protocol` | Typed tool inputs, result envelopes, artifacts and lifecycle states |
-| `agent-tool-gateway` | SQLite workspaces, artifact storage, audit, and `run_code` over HTTP and MCP |
+| `agent-tool-gateway` | SQLite workspaces, artifact storage, audit, and `run_code` and `run_browser` over HTTP and MCP |
 | `agent-space-client` | Native v1 sandbox, operation, command, process, file and port APIs |
 | `agent-mock-space` | HTTP and SSE simulator with local process and Docker execution backends |
+| `agent-browserd` | Linux guest Chromium service with a Rust CDP client and a versioned egress proxy |
+| `agent-guest-ctl` | Guest CLI for the local command bridge |
 
 ## Build and verify
 
 Run the first block from `agent-execution/`.
 
 ```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo run -p agent-tool-gateway --bin export-schemas --locked -- --check
 ```
 
 Run `cargo run -p agent-tool-gateway --bin export-schemas --locked` to regenerate
 the four files in `schemas/`. The contract tests bind ephemeral loopback ports
 and check the wire format against SPACE's M1 OpenAPI baseline and its
 network-policy fixture. Run `cargo arch` from the SPACE repository root.
+
+To test with an installed Chromium executable, run the browser integration
+fixture with a temporary browser profile and a local HTTP test page.
+
+```sh
+AGENT_TEST_CHROMIUM=/path/to/chromium \
+  cargo test -p agent-browserd --lib --locked -- --ignored
+```
 
 ## Run the gateway
 
@@ -50,7 +64,7 @@ paths resolve against `cwd`. Artifact imports resolve under the workspace's
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /healthz`, `GET /readyz` | Liveness and SQLite readiness |
-| `GET /v1/tools/schemas` | Run-code input and tool-result schemas |
+| `GET /v1/tools/schemas` | Run-code and run-browser input schemas and the shared result schema |
 | `POST /v1/tools/calls/{call_id}:cancel` | Request cancellation of an active call |
 | `POST /v1/workspaces`, `GET /v1/workspaces/{id}` | Create or inspect the workspace and its sandbox roles |
 | `POST /v1/workspaces/{id}:pause`, `:suspend`, `:wake` | Change workspace lifecycle |
@@ -66,6 +80,7 @@ HTTPS origins for a non-loopback listener behind a TLS reverse proxy.
 For a trusted local MCP client, use the stdio transport.
 
 ```sh
+cargo run -p agent-tool-gateway --locked -- --mcp-stdio
 ```
 
 | Setting | Default or effect |
@@ -75,7 +90,9 @@ For a trusted local MCP client, use the stdio transport.
 | `SPACE_TEMPLATE` | `code-runtime:latest` |
 | `GATEWAY_WORKSPACE_TOPOLOGY` | `unified`. Select `isolated_by_tool` for code and UI roles |
 | `SPACE_CODE_TEMPLATE`, `SPACE_UI_TEMPLATE` | Optional template overrides for isolated roles |
-| `GATEWAY_NETWORK_POLICY`, `GATEWAY_UI_NETWORK_POLICY` | Native V1 policy JSON with default-deny egress |
+| `GATEWAY_NETWORK_POLICY`, `GATEWAY_UI_NETWORK_POLICY` | Native V1 policy JSON with default-deny egress. The UI override applies to the browser proxy and to the Native policy of a separate UI sandbox |
+| `GATEWAY_GUEST_TRANSPORT` | `auto` prefers port sessions and selects the command bridge during preflight if the port route is unavailable. Also accepts `port_session_only` and `command_bridge_only` |
+| `GATEWAY_UI_BUSY_POLICY` | `wait` queues calls for the same desktop. `reject` returns `IN_FLIGHT` |
 | `GATEWAY_MAX_WORKSPACES`, `GATEWAY_MAX_PARALLEL_CALLS` | 16 workspaces and 8 concurrent calls |
 | `GATEWAY_MAX_OUTPUT_BYTES`, `GATEWAY_MAX_ARTIFACT_BYTES` | 1 MiB combined output and 32 MiB per import or collection |
 | `GATEWAY_PROCESS_MEMORY_MIB`, `GATEWAY_PROCESS_TASKS` | Linux address-space and process soft isolation via `prlimit`, with defaults of 8192 MiB and 256 tasks |
@@ -96,6 +113,62 @@ A repeated call with the same ID and different input returns
 returns `OUTCOME_UNKNOWN`. With the default replay settings, repeated calls
 return redacted results. Expiry removes the optional encrypted payload while
 retaining the idempotency record.
+
+## Run browser actions
+
+Use a guest template containing headed Chromium, `agent-browserd` and
+`/usr/local/bin/agent-guest-ctl`. Set `SPACE_TEMPLATE` for unified workspaces
+or `SPACE_UI_TEMPLATE` for the UI role in isolated workspaces. A workspace
+already bound to a code-only template needs a new session ID to use a browser
+template.
+
+```sh
+curl -sS http://127.0.0.1:8787/v1/tools/call \
+  -H "Authorization: Bearer ${GATEWAY_API_TOKENS}" \
+  -H 'Content-Type: application/json' \
+  -d '{"tool":"run_browser","input":{"session_id":"browser-example","action":"snapshot"}}'
+```
+
+The first action creates a default isolated Chromium context for the session.
+Use `create_context` for another isolated context and `new_tab` for another
+tab in an existing context. Pass the returned `context_id` and `page_id` to
+select a tab explicitly. Live results carry action-specific content under
+`result.data`. Screenshots and downloads use the existing artifact endpoint.
+Imports are written into a protected, call-specific directory under
+`/var/lib/agentbrowser/uploads`. The live result reports their guest paths in
+`result.uploads`. Redacted replay carries context and tab IDs, URL origin
+and artifact references. The same tool and schema are available over MCP.
+
+The Gateway checks guest health, provisions a guest token and verifies the
+egress policy version before dispatch. After a write may have been sent, loss
+of its result returns `OUTCOME_UNKNOWN` without redispatch. The UI gate
+requires a terminal receipt from the original daemon boot or confirmation of
+a replacement boot before it admits another action. Chromium context IDs
+survive a daemon restart while Chromium stays up. IDs lost on Chromium
+restart return `SESSION_EXPIRED`. Storage-state export covers cookies and
+localStorage for observed HTTP(S) origins. The daemon stores the origin
+index under its private runtime directory so it can export those origins
+after a daemon restart. SQLite keeps the pending action marker and the
+original call's idempotency record across Gateway restarts.
+
+The Linux guest must supply the initialization stamp `/run/agent-init/ready`,
+agent accounts and permissions, protected spool and artifact directories, and
+Chromium's loopback CDP listener owned by `agentbrowser`. Run the daemon with
+the guest `agentui` account. Its default control listen address is
+`0.0.0.0:891`. For bridge-only guests, bind it to `127.0.0.1:891`. The browser
+proxy listens on `127.0.0.1:893`. Chromium must use that proxy, with guest
+firewall rules enforcing the egress path and managed Chromium policy blocking
+local URL schemes. The download root needs write and traversal access for
+both guest services through a dedicated shared group. Keep `agentbrowser` out
+of `agentui`'s private token and spool group. The template, firewall,
+Chromium managed policy and three-account Docker deployment are phase 6
+deliverables.
+
+For rollback, stop the phase 4 Gateway and start the phase 3 binary with the
+same data directory. The optional browser migration has its own SQLx history.
+Phase 3 continues to serve `run_code` using the base history. When moving
+forward to phase 4 again, the Gateway reconciles pending browser actions
+before admitting additional UI work.
 
 ## SPACE client
 
@@ -147,6 +220,7 @@ port 891. Put the container ID in `AGENT_MOCK_DOCKER_CONTAINER` and its
 published loopback address in `AGENT_MOCK_DOCKER_HTTP_ADDR`.
 
 ```sh
+cargo test -p agent-mock-space --features docker-tests --test native_contract \
   docker_backend_routes_commands_files_signals_and_ports_to_the_container
 ```
 
@@ -155,5 +229,6 @@ The Linux gateway test uses a disposable Linux fixture with `user`,
 `AGENT_GATEWAY_DOCKER_CONTAINER` to the container ID.
 
 ```sh
+cargo test -p agent-tool-gateway --features docker-tests --test phase3 \
   linux_guest_applies_prlimit_and_oom_priority_to_run_code
 ```

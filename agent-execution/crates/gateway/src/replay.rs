@@ -6,12 +6,13 @@ use agent_sandbox_protocol::{
 };
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     ConfigError,
     error::{redacted_message, tool_error},
     store::CallRow,
+    tools::{safe_component, url_origin},
 };
 
 #[derive(Clone)]
@@ -75,6 +76,8 @@ impl ReplayOptions {
 pub(crate) struct ReplayRecord {
     status: ToolCallStatus,
     code: Option<CodeReplay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    browser: Option<BrowserReplay>,
     artifacts: Vec<ArtifactRef>,
     error: Option<(ToolErrorCode, bool)>,
     usage: ToolUsage,
@@ -87,18 +90,38 @@ struct CodeReplay {
     truncation_reason: Option<OutputTruncationReason>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct BrowserReplay {
+    context_id: Option<String>,
+    page_id: Option<String>,
+    url_origin: Option<String>,
+}
+
 impl ReplayRecord {
     pub(crate) fn from_response(response: &ToolCallResponse) -> Self {
-        let code = serde_json::from_value::<RunCodeResult>(response.result.clone())
+        let code = RunCodeResult::deserialize(&response.result)
             .ok()
             .map(|result| CodeReplay {
                 outcome: result.outcome,
                 exit_code: result.exit_code,
                 truncation_reason: result.truncation_reason,
             });
+        let get = |key: &str| response.result.get(key).and_then(Value::as_str);
+        let browser = (response.result.get("context_id").is_some()
+            && response.result.get("page_id").is_some())
+        .then(|| BrowserReplay {
+            context_id: get("context_id")
+                .filter(|value| safe_component(value))
+                .map(str::to_owned),
+            page_id: get("page_id")
+                .filter(|value| safe_component(value))
+                .map(str::to_owned),
+            url_origin: get("url_origin").and_then(url_origin),
+        });
         Self {
             status: response.status,
             code,
+            browser,
             artifacts: response.artifacts.clone(),
             error: response
                 .error
@@ -109,7 +132,9 @@ impl ReplayRecord {
     }
 
     pub(crate) fn into_response(self, row: CallRow) -> ToolCallResponse {
-        let result = self.code.map_or(Value::Null, |code| {
+        let result = if let Some(browser) = self.browser {
+            json!(browser)
+        } else if let Some(code) = self.code {
             serde_json::to_value(RunCodeResult {
                 outcome: code.outcome,
                 exit_code: code.exit_code,
@@ -119,7 +144,9 @@ impl ReplayRecord {
                 truncation_reason: code.truncation_reason,
             })
             .expect("code result is serializable")
-        });
+        } else {
+            Value::Null
+        };
         ToolCallResponse {
             call_id: row.call_id,
             session_id: row.session_id,

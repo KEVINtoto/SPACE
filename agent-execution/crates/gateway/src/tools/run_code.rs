@@ -2,7 +2,6 @@ use std::{future::Future, time::Duration};
 
 use agent_sandbox_protocol::{
     ProcessOutcome, RunCodeInput, RunCodeResult, ToolCallResponse, ToolCallStatus, ToolErrorCode,
-    envelope::SandboxUsageSnapshot,
     policy::MAX_FILE_BYTES,
     tools::{CodeLanguage, OutputTruncationReason},
 };
@@ -104,7 +103,7 @@ impl Gateway {
             || !self
                 .0
                 .store
-                .dispatch(&row.call_id, sandbox, &script)
+                .dispatch(&row.call_id, sandbox, Some(&script))
                 .await?
         {
             mark_stopped(&mut response, Stop::Cancel);
@@ -182,20 +181,7 @@ impl Gateway {
             self.cleanup_script(row, sandbox, &script, &mut response)
                 .await;
         }
-        if self.0.config.policy.sample_sandbox_stats
-            && let Ok(Ok(stats)) = timeout(
-                self.0.config.process_control_timeout,
-                self.0.space.get_stats(sandbox),
-            )
-            .await
-        {
-            response.usage.sandbox_snapshot = Some(SandboxUsageSnapshot {
-                cpu_usage_usec: stats.cpu_usage_usec,
-                memory_current: stats.memory_current,
-                network_tx_bytes: stats.network_tx_bytes,
-                network_rx_bytes: stats.network_rx_bytes,
-            });
-        }
+        response.usage.sandbox_snapshot = self.sample_sandbox(sandbox).await;
         response.usage.wall_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(response)
     }

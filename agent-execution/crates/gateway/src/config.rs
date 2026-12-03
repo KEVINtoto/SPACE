@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use agent_sandbox_protocol::WorkspaceTopology;
+use agent_sandbox_protocol::{WorkspaceTopology, policy::BusyPolicy};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 use crate::{GatewayPolicy, HttpAuth, Quotas, ReplayOptions};
@@ -24,6 +24,16 @@ pub struct GatewayConfig {
     pub stop_grace: Duration,
     pub auto_idle_lifecycle_enabled: bool,
     pub replay: Option<ReplayOptions>,
+    pub guest_transport: GuestTransportMode,
+    pub ui_busy_policy: BusyPolicy,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GuestTransportMode {
+    #[default]
+    Auto,
+    PortSessionOnly,
+    CommandBridgeOnly,
 }
 
 impl GatewayConfig {
@@ -41,6 +51,8 @@ impl GatewayConfig {
             stop_grace: Duration::from_secs(3),
             auto_idle_lifecycle_enabled: false,
             replay: None,
+            guest_transport: GuestTransportMode::Auto,
+            ui_busy_policy: BusyPolicy::Wait,
         }
     }
 
@@ -59,6 +71,17 @@ impl GatewayConfig {
         }
         config.code_template = optional("SPACE_CODE_TEMPLATE")?;
         config.ui_template = optional("SPACE_UI_TEMPLATE")?;
+        config.guest_transport = match optional("GATEWAY_GUEST_TRANSPORT")?.as_deref() {
+            None | Some("auto") => GuestTransportMode::Auto,
+            Some("port_session_only") => GuestTransportMode::PortSessionOnly,
+            Some("command_bridge_only") => GuestTransportMode::CommandBridgeOnly,
+            _ => return Err(ConfigError::Invalid("GATEWAY_GUEST_TRANSPORT")),
+        };
+        config.ui_busy_policy = match optional("GATEWAY_UI_BUSY_POLICY")?.as_deref() {
+            None | Some("wait") => BusyPolicy::Wait,
+            Some("reject") => BusyPolicy::Reject,
+            _ => return Err(ConfigError::Invalid("GATEWAY_UI_BUSY_POLICY")),
+        };
         if let Some(value) = optional("GATEWAY_NETWORK_POLICY")? {
             config.policy.egress = serde_json::from_str(&value)
                 .map_err(|_| ConfigError::Invalid("GATEWAY_NETWORK_POLICY"))?;

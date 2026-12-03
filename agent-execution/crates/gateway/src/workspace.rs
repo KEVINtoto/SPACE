@@ -21,6 +21,7 @@ use crate::{
     Gateway, GatewayError,
     audit::AuditEvent,
     store::{SandboxRow, WorkspaceRow},
+    transport::GuestWorkspace,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -138,15 +139,17 @@ pub(crate) struct WorkspaceGate {
     transition: Mutex<()>,
     lifecycle: Arc<RwLock<()>>,
     in_flight: AtomicUsize,
+    pub ui: Mutex<GuestWorkspace>,
 }
 
-pub(crate) struct CodeLease {
+pub(crate) struct WorkspaceLease {
     pub sandbox: String,
-    gate: Arc<WorkspaceGate>,
+    pub role: SandboxRole,
+    pub gate: Arc<WorkspaceGate>,
     _read: OwnedRwLockReadGuard<()>,
 }
 
-impl Drop for CodeLease {
+impl Drop for WorkspaceLease {
     fn drop(&mut self) {
         self.gate.in_flight.fetch_sub(1, Ordering::Relaxed);
     }
@@ -296,16 +299,24 @@ impl Gateway {
         Ok(row)
     }
 
-    pub(crate) async fn code_lease(&self, id: &str) -> Result<CodeLease, GatewayError> {
+    pub(crate) async fn code_lease(&self, id: &str) -> Result<WorkspaceLease, GatewayError> {
+        self.tool_lease(id, SandboxRole::Code).await
+    }
+
+    pub(crate) async fn tool_lease(
+        &self,
+        id: &str,
+        requested: SandboxRole,
+    ) -> Result<WorkspaceLease, GatewayError> {
         let gate = self.gate(id);
         let row = self.workspace_row(id).await?;
         match row.state()? {
             Life::Active => {}
             Life::Creating | Life::Paused | Life::Suspended => {
-                self.activate_for_code(id, &gate).await?
+                self.activate_workspace(id, &gate).await?
             }
             Life::Draining if row.intent()? == Some(WorkspaceIntent::Wake) => {
-                self.activate_for_code(id, &gate).await?
+                self.activate_workspace(id, &gate).await?
             }
             _ => return Err(GatewayError::Unavailable),
         }
@@ -318,8 +329,12 @@ impl Gateway {
         let role = row
             .sandboxes
             .iter()
-            .find(|role| role.role().is_ok_and(|role| role != SandboxRole::Ui))
+            .find(|role| {
+                role.role()
+                    .is_ok_and(|role| role == requested || role == SandboxRole::Unified)
+            })
             .ok_or(GatewayError::Unavailable)?;
+        let sandbox_role = role.role()?;
         let sandbox = role.sandbox_id.clone().ok_or(GatewayError::Unavailable)?;
         let native = self.0.space.get_sandbox(&sandbox).await?;
         if matches!(
@@ -343,12 +358,19 @@ impl Gateway {
                     .await?;
             }
             let read = gate.lifecycle.clone().read_owned().await;
-            if self.workspace_row(id).await?.state()? != Life::Active {
+            let current = self.workspace_row(id).await?;
+            if current.state()? != Life::Active
+                || !current.sandboxes.iter().any(|role| {
+                    role.role().ok() == Some(sandbox_role)
+                        && role.sandbox_id.as_deref() == Some(&sandbox)
+                })
+            {
                 return Err(GatewayError::Unavailable);
             }
             gate.in_flight.fetch_add(1, Ordering::Relaxed);
-            return Ok(CodeLease {
+            return Ok(WorkspaceLease {
                 sandbox,
+                role: sandbox_role,
                 gate,
                 _read: read,
             });
@@ -357,14 +379,15 @@ impl Gateway {
             return Err(GatewayError::Unavailable);
         }
         gate.in_flight.fetch_add(1, Ordering::Relaxed);
-        Ok(CodeLease {
+        Ok(WorkspaceLease {
             sandbox,
+            role: sandbox_role,
             gate,
             _read: read,
         })
     }
 
-    async fn activate_for_code(&self, id: &str, gate: &WorkspaceGate) -> Result<(), GatewayError> {
+    async fn activate_workspace(&self, id: &str, gate: &WorkspaceGate) -> Result<(), GatewayError> {
         let _transition = gate.transition.lock().await;
         let mut row = self.workspace_row(id).await?;
         if row.state()? == Life::Active {

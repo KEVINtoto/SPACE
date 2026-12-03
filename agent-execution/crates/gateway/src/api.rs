@@ -15,10 +15,11 @@ use axum::{
 use http::{HeaderMap, StatusCode, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Gateway, GatewayError, HttpAuth, RUN_CODE_SCHEMA, TOOL_RESULT_SCHEMA, WorkspaceAction,
-    error::tool_error, mcp::streamable_http, policy::decode_run_code, state::validate_id,
+    Gateway, GatewayError, HttpAuth, RUN_BROWSER_SCHEMA, RUN_CODE_SCHEMA, TOOL_RESULT_SCHEMA,
+    WorkspaceAction, error::tool_error, mcp::streamable_http, state::validate_id, tools::ToolInput,
 };
 
 const MAX_TOOL_BODY: usize = MAX_FILE_BYTES * 6 + (MAX_BATCH_BYTES * 4 / 3) + 2 * 1024 * 1024;
@@ -51,11 +52,16 @@ pub fn http_router(gateway: Gateway, auth: HttpAuth) -> Router {
 
 pub(crate) static CODE_SCHEMA: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(RUN_CODE_SCHEMA).expect("generated run_code schema"));
+pub(crate) static BROWSER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(RUN_BROWSER_SCHEMA).expect("generated run_browser schema")
+});
 pub(crate) static RESULT_SCHEMA: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(TOOL_RESULT_SCHEMA).expect("generated result schema"));
 
 async fn schemas() -> Json<Value> {
-    Json(json!({ "run_code": &*CODE_SCHEMA, "tool_result": &*RESULT_SCHEMA }))
+    Json(
+        json!({ "run_code": &*CODE_SCHEMA, "run_browser": &*BROWSER_SCHEMA, "tool_result": &*RESULT_SCHEMA }),
+    )
 }
 
 async fn authenticate(State(auth): State<HttpAuth>, request: Request, next: Next) -> Response {
@@ -102,10 +108,7 @@ async fn call_tool(
     headers: HeaderMap,
     ApiJson(body): ApiJson<HttpCall>,
 ) -> Result<Response, ApiError> {
-    if body.tool != "run_code" {
-        return Err(GatewayError::Invalid("unsupported tool").into());
-    }
-    let mut input = decode_run_code(body.input)?;
+    let mut input = ToolInput::decode(&body.tool, body.input)?;
     let mut candidates = headers.get_all("idempotency-key").iter();
     let header = candidates
         .next()
@@ -118,8 +121,9 @@ async fn call_tool(
     if candidates.next().is_some() {
         return Err(GatewayError::Invalid("multiple Idempotency-Key headers").into());
     }
-    input.call_id = reconcile_call_ids(input.call_id, body.call_id.as_deref(), header)?;
-    let response = gateway.run_code(input).await?;
+    let call_id = input.call_id();
+    *call_id = reconcile_call_ids(call_id.take(), body.call_id.as_deref(), header)?;
+    let response = gateway.run_tool(input, CancellationToken::new()).await?;
     let status = response
         .error
         .as_ref()

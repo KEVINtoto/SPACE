@@ -3,6 +3,55 @@
 version = 4
 
 [[package]]
+name = "agent-browserd"
+version = "0.1.0"
+dependencies = [
+ "agent-guest-ctl",
+ "agent-sandbox-protocol",
+ "agent-space-client",
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
+ "jiff",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "agent-guest-ctl"
+version = "0.1.0"
+dependencies = [
+ "agent-sandbox-protocol",
+ "hex",
+ "jiff",
+ "reqwest",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "agent-mock-space"
 version = "0.1.0"
 dependencies = [
@@ -44,6 +93,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "uuid",
 ]
 
 [[package]]
