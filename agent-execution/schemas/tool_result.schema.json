@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolCallResponse",
+  "type": "object",
+  "properties": {
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ArtifactRef"
+      }
+    },
+    "call_id": {
+      "type": "string"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolError"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "redacted_on_replay": {
+      "type": "boolean",
+      "default": false
+    },
+    "result": true,
+    "sandbox_id": {
+      "description": "Null when admission or sandbox creation failed before a sandbox existed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ToolCallStatus"
+    },
+    "usage": {
+      "$ref": "#/$defs/ToolUsage"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "workspace_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_id",
+    "session_id",
+    "workspace_id",
+    "status",
+    "result",
+    "artifacts",
+    "warnings",
+    "usage"
+  ],
+  "$defs": {
+    "ArtifactRef": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string"
+        },
+        "mime_type": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "artifact_id",
+        "sha256",
+        "mime_type",
+        "size_bytes"
+      ]
+    },
+    "SandboxUsageSnapshot": {
+      "type": "object",
+      "properties": {
+        "cpu_usage_usec": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "memory_current": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "network_rx_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "network_tx_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "cpu_usage_usec",
+        "memory_current",
+        "network_tx_bytes",
+        "network_rx_bytes"
+      ]
+    },
+    "ToolCallStatus": {
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "indeterminate"
+      ]
+    },
+    "ToolError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ToolErrorCode"
+        },
+        "details": true,
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable",
+        "details"
+      ]
+    },
+    "ToolErrorCode": {
+      "type": "string",
+      "enum": [
+        "STALE_FRAME",
+        "TIMEOUT",
+        "CANCELLED",
+        "IDEMPOTENCY_CONFLICT",
+        "IN_FLIGHT",
+        "OUTCOME_UNKNOWN",
+        "SESSION_EXPIRED",
+        "POLICY_DENIED",
+        "QUOTA_EXCEEDED",
+        "SANDBOX_UNAVAILABLE",
+        "GUEST_ERROR",
+        "INVALID_INPUT"
+      ]
+    },
+    "ToolUsage": {
+      "type": "object",
+      "properties": {
+        "input_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sandbox_snapshot": {
+          "description": "Cumulative sandbox counters sampled during the call.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxUsageSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wall_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "wall_ms",
+        "input_bytes",
+        "output_bytes"
+      ]
+    }
+  }
+}
