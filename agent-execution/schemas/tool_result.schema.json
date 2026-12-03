@@ -57,10 +57,13 @@
     "call_id",
     "session_id",
     "workspace_id",
+    "sandbox_id",
     "status",
     "result",
     "artifacts",
     "warnings",
+    "redacted_on_replay",
+    "error",
     "usage"
   ],
   "$defs": {
@@ -201,7 +204,8 @@
       "required": [
         "wall_ms",
         "input_bytes",
-        "output_bytes"
+        "output_bytes",
+        "sandbox_snapshot"
       ]
     }
   }

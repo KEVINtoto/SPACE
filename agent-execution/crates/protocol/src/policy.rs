@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 pub const MAX_TIMEOUT_MS: u64 = 120_000;
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_BATCH_ENTRIES: usize = 256;
 pub const MAX_BATCH_BYTES: usize = 3 * 1024 * 1024;
 
 pub(crate) const fn default_timeout_ms() -> u64 {
@@ -26,7 +27,10 @@ pub fn batch_size<'a>(
     entries: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<usize, BatchSizeError> {
     let mut total = 0;
-    for (path, encoded) in entries {
+    for (index, (path, encoded)) in entries.into_iter().enumerate() {
+        if index >= MAX_BATCH_ENTRIES {
+            return Err(BatchSizeError::TooManyEntries);
+        }
         let remaining = MAX_BATCH_BYTES - total;
         if path.len() > remaining {
             return Err(BatchSizeError::TooLarge);
@@ -55,6 +59,8 @@ pub fn base64_size(encoded: &str, limit: usize) -> Result<usize, BatchSizeError>
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BatchSizeError {
+    #[error("file batch may contain at most 256 entries")]
+    TooManyEntries,
     #[error("decoded input exceeds the byte limit")]
     TooLarge,
     #[error("file data must be standard padded base64")]
