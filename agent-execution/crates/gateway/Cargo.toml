@@ -17,6 +17,7 @@ aws-lc-rs = "1"
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
+clap = { version = "4.6", features = ["derive"] }
 dashmap = "6"
 futures-util.workspace = true
 getrandom.workspace = true
@@ -24,6 +25,7 @@ hex.workspace = true
 http.workspace = true
 jiff.workspace = true
 mime_guess = "2"
+reqwest.workspace = true
 rmcp = { version = "3.7", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
 schemars.workspace = true
 serde.workspace = true
@@ -31,10 +33,12 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx = { git = "https://github.com/launchbadge/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "migrate", "macros"] }
 subtle.workspace = true
+tar = { version = "0.4", default-features = false }
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "signal", "sync"] }
 tokio-util.workspace = true
+toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 url.workspace = true
@@ -42,7 +46,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 agent-mock-space = { path = "../mock-space" }
-reqwest.workspace = true
+png = "0.18"
 tokio = { workspace = true, features = ["process"] }
 
 [[bin]]

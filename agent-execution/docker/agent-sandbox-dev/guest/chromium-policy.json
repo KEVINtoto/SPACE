@@ -1,0 +1,8 @@
+{
+  "URLBlocklist": [
+    "file://*",
+    "chrome://*",
+    "chrome-untrusted://*",
+    "devtools://*"
+  ]
+}
