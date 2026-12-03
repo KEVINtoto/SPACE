@@ -32,3 +32,5 @@ infra/space/kind/private.env
 /.cache/
 /bazel-*
 /.bazelrc.user
+
+.vscode/

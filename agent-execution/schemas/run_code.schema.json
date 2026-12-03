@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunCodeInput",
+  "type": "object",
+  "properties": {
+    "call_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "code": {
+      "description": "Source code staged as a file. At most 16 MiB of UTF-8.",
+      "type": "string",
+      "maxLength": 16777216
+    },
+    "collect_artifacts": {
+      "description": "Paths of outputs to collect as artifacts.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "cwd": {
+      "type": "string",
+      "default": "/home/user/workspace"
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "files": {
+      "description": "Input files. The sum of decoded file and path bytes is limited to 3 MiB.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CodeInputFile"
+      }
+    },
+    "import_artifacts": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ArtifactImport"
+      }
+    },
+    "language": {
+      "$ref": "#/$defs/CodeLanguage"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 30000,
+      "maximum": 120000,
+      "minimum": 1
+    }
+  },
+  "required": [
+    "session_id",
+    "language",
+    "code"
+  ],
+  "$defs": {
+    "ArtifactImport": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Optional path relative to the tool's artifact import directory.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "artifact_id"
+      ]
+    },
+    "CodeInputFile": {
+      "type": "object",
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "data_base64"
+      ]
+    },
+    "CodeLanguage": {
+      "type": "string",
+      "enum": [
+        "python",
+        "shell",
+        "node"
+      ]
+    }
+  }
+}

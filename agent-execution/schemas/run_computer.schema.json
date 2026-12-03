@@ -1,0 +1,453 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunComputerInput",
+  "type": "object",
+  "properties": {
+    "call_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "capture": {
+      "$ref": "#/$defs/FrameCaptureOptions",
+      "default": "post_action_settled"
+    },
+    "expected_frame_id": {
+      "description": "Required for input actions when the frame fence is smart or strict.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FrameToken"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "frame_fence": {
+      "$ref": "#/$defs/FrameFenceMode",
+      "default": "smart"
+    },
+    "interval_ms": {
+      "description": "Sampling interval for keyframes.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "max_frames": {
+      "description": "Default 5 frames for keyframe capture.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "settle_timeout_ms": {
+      "description": "Default 1500 ms for the capture modes that wait for a stable frame.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "default": 30000,
+      "maximum": 120000,
+      "minimum": 1
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "observe"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "move"
+        },
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "x",
+        "y"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "click"
+        },
+        "button": {
+          "$ref": "#/$defs/MouseButton",
+          "default": "left"
+        },
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "x",
+        "y"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "double_click"
+        },
+        "button": {
+          "$ref": "#/$defs/MouseButton",
+          "default": "left"
+        },
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "x",
+        "y"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "drag"
+        },
+        "button": {
+          "$ref": "#/$defs/MouseButton",
+          "default": "left"
+        },
+        "from": {
+          "$ref": "#/$defs/Point"
+        },
+        "to": {
+          "$ref": "#/$defs/Point"
+        }
+      },
+      "required": [
+        "action",
+        "from",
+        "to"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "type"
+        },
+        "delay_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "mode": {
+          "$ref": "#/$defs/ComputerTypeMode",
+          "default": "auto"
+        },
+        "paste_shortcut": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restore_clipboard": {
+          "type": "boolean",
+          "default": true
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "text"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "key"
+        },
+        "hold_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "key": {
+          "type": "string"
+        },
+        "repeat": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "key_combo"
+        },
+        "hold_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 0,
+          "minimum": 0
+        },
+        "key": {
+          "type": "string"
+        },
+        "repeat": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "key_down"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "key_up"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "scroll"
+        },
+        "dx": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "dy": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "x",
+        "y",
+        "dx",
+        "dy"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "clipboard_read"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "clipboard_write"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "text"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "wait"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "action",
+        "duration_ms"
+      ]
+    }
+  ],
+  "required": [
+    "session_id"
+  ],
+  "$defs": {
+    "ComputerTypeMode": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "keystroke",
+        "paste"
+      ]
+    },
+    "FrameCaptureOptions": {
+      "type": "string",
+      "enum": [
+        "post_action_settled",
+        "keyframes",
+        "before_and_after",
+        "none"
+      ]
+    },
+    "FrameFenceMode": {
+      "type": "string",
+      "enum": [
+        "smart",
+        "strict",
+        "none"
+      ]
+    },
+    "FrameToken": {
+      "description": "Desktop generation and sequence as unsigned 64-bit decimal integers.",
+      "type": "string",
+      "pattern": "^frm_(0|[1-9][0-9]{0,19})_(0|[1-9][0-9]{0,19})$"
+    },
+    "MouseButton": {
+      "type": "string",
+      "enum": [
+        "left",
+        "middle",
+        "right"
+      ]
+    },
+    "Point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    }
+  }
+}
