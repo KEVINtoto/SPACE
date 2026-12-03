@@ -33,6 +33,9 @@ pub enum BrowserAction {
         viewport: Option<Viewport>,
     },
     CloseContext,
+    NewTab {
+        viewport: Option<Viewport>,
+    },
     Navigate {
         url: String,
     },
@@ -89,6 +92,7 @@ pub enum BrowserAction {
     Download {
         selector: String,
     },
+    ListDownloads,
     ExportStorageState,
     ImportStorageState {
         storage_state: Value,

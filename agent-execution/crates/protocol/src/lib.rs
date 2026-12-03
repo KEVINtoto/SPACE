@@ -4,6 +4,7 @@ pub mod browser;
 pub mod computer;
 pub mod envelope;
 pub mod error;
+pub mod guest;
 pub mod policy;
 pub mod tools;
 pub mod workspace;

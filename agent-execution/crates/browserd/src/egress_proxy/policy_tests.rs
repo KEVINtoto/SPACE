@@ -1,0 +1,61 @@
+use std::net::IpAddr;
+
+use agent_space_client::network_policy::EgressPolicyV1;
+use http::{Method, Uri};
+use serde_json::json;
+
+use super::{Origin, allowed};
+
+#[test]
+fn a_domain_allow_requires_every_pinned_address_to_pass_hard_guards_and_deny_rules() {
+    let policy: EgressPolicyV1 = serde_json::from_value(json!({
+        "default_action": "deny",
+        "allow": [{"wildcard_domain": "*.example.test"}],
+        "deny": [{"ip": "1.1.1.1"}]
+    }))
+    .unwrap();
+    let origin = Origin::request(
+        &Method::GET,
+        &"http://cdn.example.test/path".parse::<Uri>().unwrap(),
+    )
+    .unwrap();
+    let addresses = |raw: &[&str]| {
+        raw.iter()
+            .map(|ip| ip.parse::<IpAddr>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert!(allowed(
+        &policy,
+        &origin,
+        addresses(&["8.8.8.8", "2606:4700:4700::1111"]),
+        false
+    ));
+    for blocked in [
+        "1.1.1.1",
+        "10.20.30.40",
+        "169.254.169.254",
+        "100.100.100.200",
+        "::ffff:127.0.0.1",
+        "fe80::1",
+        "fc00::1",
+        "64:ff9b::a00:1",
+    ] {
+        assert!(
+            !allowed(&policy, &origin, addresses(&["8.8.8.8", blocked]), false),
+            "accepted {blocked}"
+        );
+    }
+    let lookalike = Origin::request(
+        &Method::GET,
+        &"http://cdn.example.test.invalid/path"
+            .parse::<Uri>()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(!allowed(
+        &policy,
+        &lookalike,
+        addresses(&["8.8.8.8"]),
+        false
+    ));
+}

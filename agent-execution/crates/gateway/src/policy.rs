@@ -50,10 +50,6 @@ impl GatewayPolicy {
         }
         .unwrap_or(&config.template)
         .clone();
-        let egress = match role {
-            SandboxRole::Ui => self.ui_egress.as_ref().unwrap_or(&self.egress),
-            SandboxRole::Code | SandboxRole::Unified => &self.egress,
-        };
         CreateSandboxRequest {
             template,
             metadata: [
@@ -68,9 +64,16 @@ impl GatewayPolicy {
             ]
             .into(),
             resources: Some(self.resources.clone()),
-            network_policy: Some(egress.clone()),
+            network_policy: Some(self.egress_for(role).clone()),
             auto_lifecycle: (!config.auto_idle_lifecycle_enabled).then(|| json!({})),
             ..Default::default()
+        }
+    }
+
+    pub(crate) fn egress_for(&self, role: SandboxRole) -> &NetworkPolicyV1 {
+        match role {
+            SandboxRole::Ui => self.ui_egress.as_ref().unwrap_or(&self.egress),
+            SandboxRole::Code | SandboxRole::Unified => &self.egress,
         }
     }
 }

@@ -1,0 +1,168 @@
+# Agent browser template recipe.
+#
+# Builds on "code-runtime" and adds a pinned Playwright with its Chromium
+# build, plus a headless Chromium that starts at boot as a native template app
+# (docs/native-template-runtime.md). A base snapshot or warm pool captures the
+# running browser, so sandboxes from those paths skip browser cold start.
+#
+# The browser listens for the Chrome DevTools Protocol on guest loopback only
+# (127.0.0.1:9222). Code inside the sandbox drives it with Playwright's
+# connectOverCDP or launches its own browsers. Do not widen the listener for
+# service-port ingress until the ingress authentication model is reviewed:
+# DevTools access is full control of the browser and its sessions.
+#
+# Usage:
+#   space-admin-cli template build agent-browser
+
+[metadata]
+name = "agent-browser"
+description = "SPACE code runtime with Playwright, Chromium, and a headless browser started at boot"
+base = "code-runtime"
+vcpu = 2
+memory_mib = 4096
+disk_size_mb = 6144
+
+# ── Step 1: Playwright package ───────────────────────────────────────────────
+#
+# agent-browser/package-lock.json pins playwright and playwright-core with
+# registry integrity hashes; `npm ci` installs exactly that set and fails if the
+# lock is out of date with package.json. The built-in playwright-install step
+# runs `npx playwright`, which resolves whatever version npm serves at build
+# time, so this recipe calls the pinned CLI directly instead.
+
+[[steps]]
+name = "Copy Playwright package manifest"
+type = "copy"
+source = "agent-browser/package.json"
+dest = "/opt/playwright/package.json"
+
+[[steps]]
+name = "Copy Playwright package lock"
+type = "copy"
+source = "agent-browser/package-lock.json"
+dest = "/opt/playwright/package-lock.json"
+
+[[steps]]
+name = "Install pinned Playwright"
+type = "run"
+command = """
+set -eu
+cd /opt/playwright
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+ln -sf /opt/playwright/node_modules/.bin/playwright /usr/local/bin/playwright
+playwright --version
+"""
+user = "root"
+
+# ── Step 2: Chromium system dependencies ─────────────────────────────────────
+#
+# `playwright install-deps` runs apt-get itself. On x86_64 a temporary apt
+# configuration points it at the same dated Ubuntu snapshot code-runtime uses,
+# so a rebuild installs the same package set; the file is removed and live
+# indexes restored afterwards. Other architectures use the live mirror, as in
+# code-runtime.
+
+[[steps]]
+name = "Install Chromium system dependencies"
+type = "run"
+command = """
+set -eu
+APT_SNAPSHOT="20261020T200000Z"
+SNAPSHOT_CONF=/etc/apt/apt.conf.d/99space-agent-browser-snapshot
+cleanup() {
+  rm -f "$SNAPSHOT_CONF"
+  apt-get clean
+  rm -rf /var/lib/apt/lists/*
+  apt-get -o Acquire::Retries=5 update
+}
+trap cleanup EXIT
+if [ "$(uname -m)" = x86_64 ]; then
+  printf 'APT::Snapshot "%s";\\nAcquire::Retries "5";\\n' "$APT_SNAPSHOT" > "$SNAPSHOT_CONF"
+else
+  echo "NOTE: no Ubuntu snapshot for $(uname -m); installing from the live mirror" >&2
+fi
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+DEBIAN_FRONTEND=noninteractive DEBCONF_NOWARNINGS=yes playwright install-deps chromium
+"""
+user = "root"
+
+# ── Step 3: Chromium browser ─────────────────────────────────────────────────
+#
+# The pinned Playwright selects the Chromium build. Browsers land in the
+# default cache of `user` (/home/user/.cache/ms-playwright), where Playwright
+# 1.65.1 running as that user finds them. /usr/local/bin/space-chromium gives
+# the boot app a stable path across Chromium revisions.
+
+[[steps]]
+name = "Install Chromium"
+type = "run"
+command = """
+set -eu
+export HOME=/home/user
+playwright install chromium
+chromium="$(node -e "process.stdout.write(require('/opt/playwright/node_modules/playwright-core').chromium.executablePath())")"
+test -x "$chromium"
+"$chromium" --version
+"""
+user = "user"
+
+[[steps]]
+name = "Link Chromium executable"
+type = "run"
+command = """
+set -eu
+chromium="$(HOME=/home/user node -e "process.stdout.write(require('/opt/playwright/node_modules/playwright-core').chromium.executablePath())")"
+ln -sf "$chromium" /usr/local/bin/space-chromium
+mkdir -p /home/user/.config/space-browser
+chown -R user:user /home/user/.config
+"""
+user = "root"
+
+# ── Step 4: Clean up ─────────────────────────────────────────────────────────
+
+[[steps]]
+name = "Clean up"
+type = "run"
+command = """
+rm -rf /root/.npm /home/user/.npm /tmp/* /var/tmp/*
+"""
+user = "root"
+
+# ── Step 5: Boot-time browser ────────────────────────────────────────────────
+#
+# Must stay the last step. `required` rejects a base snapshot whose browser is
+# not answering DevTools, leaving cold boot available; it does not gate sandbox
+# create, start, resume, restore or wake. Required apps use runtime schema 2,
+# which older builders reject: publish this template only after both node
+# daemons support required apps (docs/native-template-runtime.md).
+#
+# --no-sandbox matches Playwright's own default launch: the Firecracker VM is
+# the isolation boundary. The profile directory persists across restarts of
+# the app; snapshots clone it with the rest of the guest.
+
+[[steps]]
+type = "set-runtime"
+[steps.declaration]
+schema_version = 2
+[[steps.declaration.apps]]
+name = "browser"
+command = [
+  "/usr/local/bin/space-chromium",
+  "--headless",
+  "--no-sandbox",
+  "--disable-dev-shm-usage",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--remote-debugging-address=127.0.0.1",
+  "--remote-debugging-port=9222",
+  "--user-data-dir=/home/user/.config/space-browser",
+  "about:blank",
+]
+user = "user"
+working_directory = "/home/user"
+startup_timeout_secs = 60
+startup_policy = "required"
+[steps.declaration.apps.readiness]
+type = "exec"
+command = ["/usr/bin/curl", "-fsS", "http://127.0.0.1:9222/json/version"]

@@ -15,9 +15,9 @@ use rmcp::{
 use serde_json::Value;
 
 use crate::{
-    Gateway, GatewayError,
-    api::{CODE_SCHEMA, RESULT_SCHEMA, error_document},
-    policy::decode_run_code,
+    Gateway,
+    api::{BROWSER_SCHEMA, CODE_SCHEMA, RESULT_SCHEMA, error_document},
+    tools::ToolInput,
 };
 
 #[derive(Clone)]
@@ -38,20 +38,35 @@ impl ServerHandler for McpGateway {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let input = Arc::new(CODE_SCHEMA.as_object().expect("tool input object").clone());
         let output = Arc::new(
             RESULT_SCHEMA
                 .as_object()
                 .expect("tool result object")
                 .clone(),
         );
-        let tool = Tool::new(
-            "run_code",
-            "Run code in the session's SPACE workspace",
-            input,
-        )
-        .with_raw_output_schema(output);
-        Ok(ListToolsResult::with_all_items(vec![tool]))
+        let tools = [
+            (
+                "run_code",
+                "Run code in the session's SPACE workspace",
+                &*CODE_SCHEMA,
+            ),
+            (
+                "run_browser",
+                "Control Chromium in the session's SPACE workspace",
+                &*BROWSER_SCHEMA,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, description, input)| {
+            Tool::new(
+                name,
+                description,
+                Arc::new(input.as_object().expect("tool input object").clone()),
+            )
+            .with_raw_output_schema(output.clone())
+        })
+        .collect();
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -59,16 +74,13 @@ impl ServerHandler for McpGateway {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let result = if request.name != "run_code" {
-            Err(GatewayError::Invalid("unsupported tool"))
-        } else {
-            match decode_run_code(Value::Object(request.arguments.unwrap_or_default())) {
-                // rmcp binds this token to the RequestId within its MCP session.
-                // The gateway binds the same token to the durable call selected by
-                // call_id, so notifications/cancelled and HTTP cancel share one path.
-                Ok(input) => self.0.run_code_with_cancel(input, context.ct).await,
-                Err(error) => Err(error),
-            }
+        let result = match ToolInput::decode(
+            &request.name,
+            Value::Object(request.arguments.unwrap_or_default()),
+        ) {
+            // rmcp's request token and HTTP cancel both reach the durable call.
+            Ok(input) => self.0.run_tool(input, context.ct).await,
+            Err(error) => Err(error),
         };
         let (body, is_error) = match result {
             Ok(result) => {

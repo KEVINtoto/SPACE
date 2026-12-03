@@ -48,16 +48,18 @@ impl Store {
         tenant: &str,
         id: &str,
         workspace: &str,
+        tool: &str,
         fingerprint: &[u8; 32],
     ) -> Result<CallRow, StoreError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(sql!(
             "INSERT INTO tool_calls
             (call_id, workspace_id, tool, request_fingerprint, state, created_at)
-            VALUES (?, ?, 'run_code', ?, 'admitted', ?) ON CONFLICT(call_id) DO NOTHING"
+            VALUES (?, ?, ?, ?, 'admitted', ?) ON CONFLICT(call_id) DO NOTHING"
         ))
         .bind(id)
         .bind(workspace)
+        .bind(tool)
         .bind(fingerprint.as_slice())
         .bind(now())
         .execute(&mut *tx)
@@ -73,7 +75,7 @@ impl Store {
         &self,
         id: &str,
         sandbox: &str,
-        script: &str,
+        script: Option<&str>,
     ) -> Result<bool, StoreError> {
         let result = sqlx::query(sql!(
             "UPDATE tool_calls SET state = 'dispatched',

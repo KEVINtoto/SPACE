@@ -5,6 +5,8 @@ members = [
     "crates/gateway",
     "crates/space-client",
     "crates/mock-space",
+    "crates/browserd",
+    "crates/guest-ctl",
 ]
 
 [workspace.package]
