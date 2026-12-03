@@ -4,7 +4,9 @@ use agent_sandbox_protocol::policy::BatchSizeError;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use crate::models::OperationRecord;
+use crate::models::{OperationRecord, OperationState};
+
+const SUSPEND_UPLOAD_CONFLICT: &str = "sandbox has a suspend-snapshot upload in flight; retry the DELETE after the snapshot finalizes";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -43,6 +45,27 @@ impl From<reqwest::Error> for Error {
 }
 
 impl Error {
+    /// True when SPACE reports that DELETE raced an in-flight suspend upload.
+    pub fn is_suspend_upload_conflict(&self) -> bool {
+        match self {
+            Error::OperationRejected(record) => {
+                record.state == OperationState::Failed
+                    && record.terminal_error_code.as_deref() == Some("conflict")
+                    && record
+                        .terminal_error
+                        .as_ref()
+                        .and_then(|error| error["message"].as_str())
+                        == Some(SUSPEND_UPLOAD_CONFLICT)
+            }
+            Error::Http(failure) if failure.status == StatusCode::CONFLICT => {
+                failure.error.as_ref().is_some_and(|err| {
+                    err.code == "conflict" && err.message == SUSPEND_UPLOAD_CONFLICT
+                })
+            }
+            _ => false,
+        }
+    }
+
     pub fn http_failure(&self) -> Option<&HttpFailure> {
         match self {
             Self::Http(failure) => Some(failure),

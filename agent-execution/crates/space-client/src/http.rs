@@ -21,7 +21,6 @@ use crate::{
 
 const MAX_ERROR_BYTES: usize = 64 * 1024;
 const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
-const SUSPEND_UPLOAD_CONFLICT: &str = "sandbox has a suspend-snapshot upload in flight; retry the DELETE after the snapshot finalizes";
 
 /// Renew port sessions before dispatch when either expiration is this close.
 pub const PORT_RENEWAL_MARGIN: Duration = Duration::from_secs(60);
@@ -253,7 +252,7 @@ impl SpaceClient {
                 Err(error) => Err(error),
             };
             match result {
-                Err(ref error) if suspend_upload_conflict(error) => {
+                Err(ref error) if error.is_suspend_upload_conflict() => {
                     // A failed operation is immutable. Use a different, reproducible key
                     // after the upload has had time to advance.
                     let delay = error
@@ -638,25 +637,6 @@ impl SpaceClient {
                 .await
             }
         }
-    }
-}
-
-fn suspend_upload_conflict(error: &Error) -> bool {
-    match error {
-        Error::OperationRejected(record) => {
-            record.state == OperationState::Failed
-                && record.terminal_error_code.as_deref() == Some("conflict")
-                && record
-                    .terminal_error
-                    .as_ref()
-                    .and_then(|error| error["message"].as_str())
-                    == Some(SUSPEND_UPLOAD_CONFLICT)
-        }
-        Error::Http(failure) if failure.status == StatusCode::CONFLICT => failure
-            .error
-            .as_ref()
-            .is_some_and(|err| err.code == "conflict" && err.message == SUSPEND_UPLOAD_CONFLICT),
-        _ => false,
     }
 }
 
