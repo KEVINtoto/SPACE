@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::{
     Gateway,
-    api::{BROWSER_SCHEMA, CODE_SCHEMA, RESULT_SCHEMA, error_document},
+    api::{BROWSER_SCHEMA, CODE_SCHEMA, COMPUTER_SCHEMA, RESULT_SCHEMA, error_document},
     tools::ToolInput,
 };
 
@@ -54,6 +54,11 @@ impl ServerHandler for McpGateway {
                 "run_browser",
                 "Control Chromium in the session's SPACE workspace",
                 &*BROWSER_SCHEMA,
+            ),
+            (
+                "run_computer",
+                "Observe and control the desktop in the session's SPACE workspace",
+                &*COMPUTER_SCHEMA,
             ),
         ]
         .into_iter()

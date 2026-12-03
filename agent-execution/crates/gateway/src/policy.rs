@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use agent_sandbox_protocol::{
     RunCodeInput,
+    guest::MAX_COMPUTER_FRAME_BYTES,
     policy::{BatchSizeError, MAX_BATCH_BYTES, MAX_FILE_BYTES, base64_size},
     tools::{CodeInputError, DEFAULT_CWD},
 };
@@ -86,6 +87,7 @@ pub struct Quotas {
     /// Aggregate bytes per call, independently for artifact import and collection.
     pub max_artifact_bytes: usize,
     pub max_artifacts: usize,
+    pub max_frame_bytes: usize,
     pub process_memory_mib: u32,
     pub process_tasks: u32,
 }
@@ -98,6 +100,7 @@ impl Default for Quotas {
             max_output_bytes: 1024 * 1024,
             max_artifact_bytes: 32 * 1024 * 1024,
             max_artifacts: 32,
+            max_frame_bytes: MAX_COMPUTER_FRAME_BYTES,
             process_memory_mib: 8192,
             process_tasks: 256,
         }
@@ -110,6 +113,7 @@ impl Quotas {
             || !(1..=tokio::sync::Semaphore::MAX_PERMITS).contains(&self.max_parallel_calls)
             || !(1..=MAX_FILE_BYTES).contains(&self.max_output_bytes)
             || self.max_artifact_bytes == 0
+            || !(1..=MAX_COMPUTER_FRAME_BYTES).contains(&self.max_frame_bytes)
             || self.max_artifacts == 0
             || self.process_memory_mib == 0
             || self.process_tasks == 0

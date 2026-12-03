@@ -3,16 +3,15 @@ use std::{collections::HashSet, time::Duration};
 use agent_sandbox_protocol::{
     BrowserAction, RunBrowserInput, ToolCallResponse, ToolCallStatus, ToolError, ToolErrorCode,
     guest::{
-        ActionOutcome, ActionReceipt, BRIDGE_MAX_BYTES, BROWSER_DOWNLOADS_DIR, BROWSER_UPLOADS_DIR,
-        BridgeReply, BrowserActionRequest, BrowserActionResponse, BrowserArtifact,
+        BRIDGE_MAX_BYTES, BROWSER_DOWNLOADS_DIR, BROWSER_UPLOADS_DIR, BrowserActionRequest,
+        BrowserActionResponse, BrowserArtifact,
     },
     policy::{BusyPolicy, MAX_FILE_BYTES, MAX_TIMEOUT_MS, base64_size},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
-use http::StatusCode;
 use serde_json::{Value, json};
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
@@ -22,37 +21,13 @@ use crate::{
     error::tool_error,
     state::{response_for, validate_id},
     store::CallRow,
-    transport::{BrowserConnection, GuestOperation},
+    transport::GuestConnection,
 };
+
+use super::ui::{Interrupted, UiDispatch, record_error};
 
 const BROWSER_USER: &str = "agentbrowser";
 const SCREENSHOT_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-
-#[derive(Debug)]
-struct Interrupted(ToolErrorCode);
-
-impl Interrupted {
-    fn error(&self) -> ToolError {
-        match self.0 {
-            ToolErrorCode::Cancelled => tool_error(self.0, "browser call cancelled", false),
-            ToolErrorCode::Timeout => tool_error(self.0, "browser call deadline elapsed", false),
-            _ => tool_error(
-                self.0,
-                "browser action outcome could not be confirmed",
-                false,
-            ),
-        }
-    }
-}
-
-pub(crate) fn interrupted_browser_call(row: &CallRow) -> ToolCallResponse {
-    let mut response = response_for(row);
-    record_error(
-        &mut response,
-        Interrupted(ToolErrorCode::OutcomeUnknown).error(),
-    );
-    response
-}
 
 impl Gateway {
     pub(crate) async fn execute_browser(
@@ -110,7 +85,7 @@ impl Gateway {
             () = cancel.cancelled() => return Err(Interrupted(ToolErrorCode::Cancelled).error()),
             result = self.prepare_browser(&lease.sandbox, lease.role, &mut ui) => result.map_err(|error| error.tool_error())?,
         };
-        self.recover_ui_gate(row, &guest).await?;
+        self.recover_ui_gate(row, &guest, &mut ui).await?;
 
         let create_context = matches!(input.action, BrowserAction::CreateContext { .. });
         let close_context = matches!(input.action, BrowserAction::CloseContext);
@@ -127,13 +102,14 @@ impl Gateway {
                 return Err(session_expired());
             }
         }
-        let action = BrowserDispatch {
+        let dispatch = UiDispatch {
             gateway: self,
             row,
             guest: &guest,
             deadline: Instant::now() + Duration::from_millis(input.timeout_ms),
             cancel,
         };
+        let action = BrowserDispatch { dispatch };
         let request_json_size = serde_json::to_vec(&input.action)
             .map_err(|_| GatewayError::Internal.tool_error())?
             .len();
@@ -211,6 +187,7 @@ impl Gateway {
                 .map_err(store_error)?;
         }
         let collect_deadline = action
+            .dispatch
             .deadline
             .max(Instant::now() + self.0.config.process_control_timeout);
         timeout_at(
@@ -243,40 +220,6 @@ impl Gateway {
         response.usage.sandbox_snapshot = self.sample_sandbox(&lease.sandbox).await;
         response.status = ToolCallStatus::Succeeded;
         Ok(())
-    }
-
-    async fn recover_ui_gate(
-        &self,
-        row: &CallRow,
-        guest: &BrowserConnection,
-    ) -> Result<(), ToolError> {
-        let Some(pending) = self
-            .0
-            .store
-            .pending_ui_action(&row.workspace_id)
-            .await
-            .map_err(store_error)?
-        else {
-            return Ok(());
-        };
-        let id = pending.action_id().map_err(store_error)?;
-        if pending.sandbox_id == guest.sandbox
-            && pending.boot_id().map_err(store_error)? == guest.auth.boot_id
-            && confirm_cancel(guest, id, self.0.config.process_control_timeout)
-                .await
-                .is_none()
-        {
-            return Err(tool_error(
-                ToolErrorCode::SandboxUnavailable,
-                "previous browser action is awaiting guest recovery",
-                true,
-            ));
-        }
-        self.0
-            .store
-            .clear_ui_action(&row.workspace_id, id)
-            .await
-            .map_err(store_error)
     }
 
     async fn browser_imports(
@@ -325,7 +268,7 @@ impl Gateway {
 
     async fn browser_artifacts(
         &self,
-        guest: &BrowserConnection,
+        guest: &GuestConnection,
         result: &BrowserActionResponse,
         response: &mut ToolCallResponse,
     ) -> Result<(), ToolError> {
@@ -391,21 +334,19 @@ impl Gateway {
 }
 
 struct BrowserDispatch<'a> {
-    gateway: &'a Gateway,
-    row: &'a CallRow,
-    guest: &'a BrowserConnection,
-    deadline: Instant,
-    cancel: &'a CancellationToken,
+    dispatch: UiDispatch<'a>,
 }
 
 impl BrowserDispatch<'_> {
     async fn stage_upload(&self, path: &str, data: &[u8]) -> Result<(), ToolError> {
-        if self.cancel.is_cancelled() {
+        if self.dispatch.cancel.is_cancelled() {
             return Err(Interrupted(ToolErrorCode::Cancelled).error());
         }
         match timeout_at(
-            self.deadline,
-            self.guest.write_guest_file(path, data, BROWSER_USER, true),
+            self.dispatch.deadline,
+            self.dispatch
+                .guest
+                .write_guest_file(path, data, BROWSER_USER, true),
         )
         .await
         {
@@ -431,18 +372,22 @@ impl BrowserDispatch<'_> {
         page: Option<String>,
         action: BrowserAction,
     ) -> Result<BrowserActionResponse, ToolError> {
-        if self.cancel.is_cancelled() {
+        if self.dispatch.cancel.is_cancelled() {
             return Err(Interrupted(ToolErrorCode::Cancelled).error());
         }
-        let allowance = self.deadline.saturating_duration_since(Instant::now());
+        let allowance = self
+            .dispatch
+            .deadline
+            .saturating_duration_since(Instant::now());
         if allowance.is_zero() {
             return Err(Interrupted(ToolErrorCode::Timeout).error());
         }
         let action_id = Uuid::now_v7();
         let request = BrowserActionRequest {
             action_id,
-            boot_id: self.guest.auth.boot_id,
+            boot_id: self.dispatch.guest.auth.boot_id,
             policy_version: self
+                .dispatch
                 .guest
                 .auth
                 .policy_version
@@ -453,148 +398,17 @@ impl BrowserDispatch<'_> {
             timeout_ms: (allowance.as_millis() as u64).clamp(1, MAX_TIMEOUT_MS),
             action,
         };
-        let body = serde_json::to_vec(&request).map_err(|_| invalid_receipt())?;
-        let guest = tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => return Err(Interrupted(ToolErrorCode::Cancelled).error()),
-            result = timeout_at(self.deadline, self.guest.renew()) => match result {
-                Ok(Ok(guest)) => guest,
-                Ok(Err(_)) => return Err(GatewayError::Unavailable.tool_error()),
-                Err(_) => return Err(Interrupted(ToolErrorCode::Timeout).error()),
-            },
-        };
-        let store = &self.gateway.0.store;
-        store
-            .record_ui_action(
-                &self.row.workspace_id,
-                &self.guest.sandbox,
-                self.guest.auth.boot_id,
-                action_id,
-            )
-            .await
-            .map_err(store_error)?;
-        let operation = guest.call(GuestOperation::Action(action_id), body, allowance);
-        let result = tokio::select! {
-            biased;
-            reply = timeout_at(self.deadline, operation) => match reply {
-                Ok(Ok(reply)) => decode_receipt(reply, action_id, guest.auth.boot_id).ok_or(Interrupted(ToolErrorCode::OutcomeUnknown)),
-                Ok(Err(_)) => Err(Interrupted(ToolErrorCode::OutcomeUnknown)),
-                Err(_) => Err(Interrupted(ToolErrorCode::Timeout)),
-            },
-            () = self.cancel.cancelled() => Err(Interrupted(ToolErrorCode::Cancelled)),
-        };
-        let outcome = match result {
-            Ok(outcome) => outcome,
-            Err(reason) => {
-                let confirmation = confirm_cancel(
-                    &guest,
-                    action_id,
-                    self.gateway.0.config.process_control_timeout,
-                )
-                .await;
-                guest.clean_action_spool(action_id).await;
-                let Some(outcome) = confirmation else {
-                    return Err(Interrupted(ToolErrorCode::OutcomeUnknown).error());
-                };
-                store
-                    .clear_ui_action(&self.row.workspace_id, action_id)
-                    .await
-                    .map_err(store_error)?;
-                if reason.0 == ToolErrorCode::OutcomeUnknown
-                    || matches!(
-                        outcome,
-                        ActionOutcome::NotFound
-                            | ActionOutcome::Failed {
-                                error: ToolError {
-                                    code: ToolErrorCode::Cancelled,
-                                    ..
-                                }
-                            }
-                    )
-                {
-                    return Err(reason.error());
-                }
-                return action_result(outcome);
-            }
-        };
-        if outcome_uncertain(&outcome) {
-            return Err(Interrupted(ToolErrorCode::OutcomeUnknown).error());
+        let result: BrowserActionResponse = self.dispatch.send(action_id, &request).await?;
+        if result
+            .context_id
+            .iter()
+            .chain(&result.page_id)
+            .any(|id| !safe_component(id))
+        {
+            return Err(invalid_receipt());
         }
-        store
-            .clear_ui_action(&self.row.workspace_id, action_id)
-            .await
-            .map_err(store_error)?;
-        action_result(outcome)
+        Ok(result)
     }
-}
-
-async fn confirm_cancel(
-    guest: &BrowserConnection,
-    id: Uuid,
-    limit: Duration,
-) -> Option<ActionOutcome> {
-    let reply = timeout(limit, async {
-        guest
-            .renew()
-            .await?
-            .call(GuestOperation::Cancel(id), Vec::new(), limit)
-            .await
-    })
-    .await
-    .ok()?
-    .ok()?;
-    let outcome = decode_receipt(reply, id, guest.auth.boot_id)?;
-    (!outcome_uncertain(&outcome)).then_some(outcome)
-}
-
-fn outcome_uncertain(outcome: &ActionOutcome) -> bool {
-    matches!(
-        outcome,
-        ActionOutcome::Failed {
-            error: ToolError {
-                code: ToolErrorCode::OutcomeUnknown,
-                ..
-            }
-        }
-    )
-}
-
-fn decode_receipt(reply: BridgeReply, id: Uuid, boot: Uuid) -> Option<ActionOutcome> {
-    let status = StatusCode::from_u16(reply.status_code).ok()?;
-    if status.is_redirection() || matches!(status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND)
-    {
-        return None;
-    }
-    let receipt: ActionReceipt = serde_json::from_value(reply.body).ok()?;
-    (receipt.action_id == id && receipt.boot_id == boot).then_some(receipt.outcome)
-}
-
-fn action_result(outcome: ActionOutcome) -> Result<BrowserActionResponse, ToolError> {
-    match outcome {
-        ActionOutcome::Succeeded { response } => {
-            if response
-                .context_id
-                .iter()
-                .chain(&response.page_id)
-                .any(|id| !safe_component(id))
-            {
-                return Err(invalid_receipt());
-            }
-            Ok(response)
-        }
-        ActionOutcome::Failed { error } => Err(error),
-        ActionOutcome::NotFound => Err(Interrupted(ToolErrorCode::OutcomeUnknown).error()),
-    }
-}
-
-fn record_error(response: &mut ToolCallResponse, error: ToolError) {
-    response.status = match error.code {
-        ToolErrorCode::Cancelled => ToolCallStatus::Cancelled,
-        ToolErrorCode::Timeout => ToolCallStatus::TimedOut,
-        ToolErrorCode::OutcomeUnknown => ToolCallStatus::Indeterminate,
-        _ => ToolCallStatus::Failed,
-    };
-    response.error = Some(error);
 }
 
 fn session_expired() -> ToolError {

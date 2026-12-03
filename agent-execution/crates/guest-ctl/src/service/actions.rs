@@ -24,62 +24,49 @@ const MAX_RECEIPT_BYTES: usize = BRIDGE_MAX_BYTES - 512;
 const MAX_ID_AGE_MS: i64 = 10 * 60 * 1000;
 const MAX_FUTURE_SKEW_MS: i64 = 60 * 1000;
 
-pub(super) struct StoredReceipt {
+pub struct StoredReceipt {
     body: Bytes,
     status: StatusCode,
     uncertain: bool,
 }
 
 impl StoredReceipt {
-    pub(super) fn new(boot_id: Uuid, id: Uuid, outcome: ActionOutcome) -> Arc<Self> {
+    pub fn new(
+        boot_id: Uuid,
+        id: Uuid,
+        outcome: ActionOutcome<impl serde::Serialize>,
+    ) -> Arc<Self> {
         let receipt = ActionReceipt {
             action_id: id,
             boot_id,
             outcome,
         };
-        let mut body = serde_json::to_vec(&receipt).expect("serializing typed receipt");
-        let receipt = if body.len() > MAX_RECEIPT_BYTES {
-            let outcome = if matches!(&receipt.outcome, ActionOutcome::Failed { error } if error.code == ToolErrorCode::OutcomeUnknown)
-            {
-                failed(
+        let body = serde_json::to_vec(&receipt).expect("serializing typed receipt");
+        let (status, uncertain) = status(&receipt.outcome);
+        let (body, status) = if body.len() <= MAX_RECEIPT_BYTES {
+            (body, status)
+        } else {
+            let outcome = if uncertain {
+                failed::<()>(
                     ToolErrorCode::OutcomeUnknown,
-                    "browser action outcome could not be confirmed",
+                    "guest action outcome could not be confirmed",
                 )
             } else {
-                failed(
+                failed::<()>(
                     ToolErrorCode::QuotaExceeded,
-                    "browser response exceeds the bridge limit",
+                    "guest response exceeds the bridge limit",
                 )
             };
-            let receipt = ActionReceipt {
+            let (status, _) = self::status(&outcome);
+            let replacement = ActionReceipt {
                 action_id: id,
                 boot_id,
                 outcome,
             };
-            body = serde_json::to_vec(&receipt).expect("serializing quota error");
-            receipt
-        } else {
-            receipt
-        };
-        let (status, uncertain) = match receipt.outcome {
-            ActionOutcome::Succeeded { .. } | ActionOutcome::NotFound => (StatusCode::OK, false),
-            ActionOutcome::Failed { error } => (
-                match error.code {
-                    ToolErrorCode::SessionExpired => StatusCode::GONE,
-                    ToolErrorCode::PolicyDenied => StatusCode::FORBIDDEN,
-                    ToolErrorCode::InvalidInput => StatusCode::UNPROCESSABLE_ENTITY,
-                    ToolErrorCode::QuotaExceeded => StatusCode::PAYLOAD_TOO_LARGE,
-                    ToolErrorCode::Timeout => StatusCode::REQUEST_TIMEOUT,
-                    ToolErrorCode::Cancelled
-                    | ToolErrorCode::OutcomeUnknown
-                    | ToolErrorCode::StaleFrame
-                    | ToolErrorCode::InFlight
-                    | ToolErrorCode::IdempotencyConflict => StatusCode::CONFLICT,
-                    ToolErrorCode::SandboxUnavailable => StatusCode::SERVICE_UNAVAILABLE,
-                    ToolErrorCode::GuestError => StatusCode::BAD_GATEWAY,
-                },
-                error.code == ToolErrorCode::OutcomeUnknown,
-            ),
+            (
+                serde_json::to_vec(&replacement).expect("serializing quota error"),
+                status,
+            )
         };
         Arc::new(Self {
             body: body.into(),
@@ -88,7 +75,7 @@ impl StoredReceipt {
         })
     }
 
-    pub(super) fn response(&self) -> Response {
+    pub fn response(&self) -> Response {
         (
             self.status,
             [
@@ -101,7 +88,30 @@ impl StoredReceipt {
     }
 }
 
-pub(super) fn failed(code: ToolErrorCode, message: &str) -> ActionOutcome {
+fn status(outcome: &ActionOutcome<impl serde::Serialize>) -> (StatusCode, bool) {
+    match outcome {
+        ActionOutcome::Succeeded { .. } | ActionOutcome::NotFound => (StatusCode::OK, false),
+        ActionOutcome::Failed { error } => (
+            match error.code {
+                ToolErrorCode::SessionExpired => StatusCode::GONE,
+                ToolErrorCode::PolicyDenied => StatusCode::FORBIDDEN,
+                ToolErrorCode::InvalidInput => StatusCode::UNPROCESSABLE_ENTITY,
+                ToolErrorCode::QuotaExceeded => StatusCode::PAYLOAD_TOO_LARGE,
+                ToolErrorCode::Timeout => StatusCode::REQUEST_TIMEOUT,
+                ToolErrorCode::Cancelled
+                | ToolErrorCode::OutcomeUnknown
+                | ToolErrorCode::StaleFrame
+                | ToolErrorCode::InFlight
+                | ToolErrorCode::IdempotencyConflict => StatusCode::CONFLICT,
+                ToolErrorCode::SandboxUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+                ToolErrorCode::GuestError => StatusCode::BAD_GATEWAY,
+            },
+            error.code == ToolErrorCode::OutcomeUnknown,
+        ),
+    }
+}
+
+pub fn failed<T>(code: ToolErrorCode, message: &str) -> ActionOutcome<T> {
     ActionOutcome::Failed {
         error: ToolError {
             code,
@@ -112,7 +122,7 @@ pub(super) fn failed(code: ToolErrorCode, message: &str) -> ActionOutcome {
     }
 }
 
-pub(super) type CompletionRx = watch::Receiver<Option<Arc<StoredReceipt>>>;
+pub type CompletionRx = watch::Receiver<Option<Arc<StoredReceipt>>>;
 
 struct Running {
     id: Uuid,
@@ -121,7 +131,7 @@ struct Running {
 }
 
 #[derive(Default)]
-pub(super) struct Actions {
+pub struct Actions {
     boot_id: Uuid,
     running: Option<Running>,
     finished: HashMap<Uuid, Option<Arc<StoredReceipt>>>,
@@ -134,18 +144,18 @@ pub(super) struct Actions {
     unconfirmed: Option<(Uuid, Arc<StoredReceipt>)>,
 }
 
-pub(super) enum Admission {
+pub enum Admission {
     Started(CancellationToken, CompletionRx),
     Finished(Arc<StoredReceipt>),
 }
 
-pub(super) enum Cancellation {
+pub enum Cancellation {
     Wait(CompletionRx),
     Finished(Arc<StoredReceipt>),
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum RegistryError {
+pub enum RegistryError {
     BadId,
     InFlight,
     Capacity,
@@ -154,14 +164,14 @@ pub(super) enum RegistryError {
 }
 
 impl Actions {
-    pub(super) fn new(boot_id: Uuid) -> Self {
+    pub fn new(boot_id: Uuid) -> Self {
         Self {
             boot_id,
             ..Self::default()
         }
     }
 
-    pub(super) fn start(
+    pub fn start(
         &mut self,
         id: Uuid,
         shutdown: &CancellationToken,
@@ -192,7 +202,7 @@ impl Actions {
         Ok(Admission::Started(cancel, receiver))
     }
 
-    pub(super) fn finish(&mut self, id: Uuid, receipt: Arc<StoredReceipt>) {
+    pub fn finish(&mut self, id: Uuid, receipt: Arc<StoredReceipt>) {
         let running = self
             .running
             .take()
@@ -205,7 +215,7 @@ impl Actions {
         running.result.send_replace(Some(receipt));
     }
 
-    pub(super) fn cancel(&mut self, id: Uuid) -> Result<Cancellation, RegistryError> {
+    pub fn cancel(&mut self, id: Uuid) -> Result<Cancellation, RegistryError> {
         self.advance();
         if let Some(running) = self.running.as_ref().filter(|running| running.id == id) {
             running.cancel.cancel();
@@ -218,7 +228,7 @@ impl Actions {
             return Ok(Cancellation::Finished(StoredReceipt::new(
                 self.boot_id,
                 id,
-                ActionOutcome::NotFound,
+                ActionOutcome::<()>::NotFound,
             )));
         }
         if self.finished.len() + usize::from(self.running.is_some()) == MAX_IDS {
@@ -229,9 +239,9 @@ impl Actions {
         let receipt = StoredReceipt::new(
             self.boot_id,
             id,
-            failed(
+            failed::<()>(
                 ToolErrorCode::Cancelled,
-                "browser action cancelled before admission",
+                "guest action cancelled before admission",
             ),
         );
         self.remember(id, receipt.clone());

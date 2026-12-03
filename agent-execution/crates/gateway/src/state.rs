@@ -1,8 +1,8 @@
 use std::{fs::File, io, sync::Arc, time::Duration};
 
 use agent_sandbox_protocol::{
-    RunBrowserInput, RunCodeInput, ToolCallResponse, ToolCallState, ToolCallStatus, ToolUsage,
-    envelope::SandboxUsageSnapshot,
+    RunBrowserInput, RunCodeInput, RunComputerInput, ToolCallResponse, ToolCallState,
+    ToolCallStatus, ToolUsage, envelope::SandboxUsageSnapshot,
 };
 use agent_space_client::SpaceClient;
 use dashmap::{DashMap, mapref::entry::Entry};
@@ -147,6 +147,14 @@ impl Gateway {
             .await
     }
 
+    pub async fn run_computer(
+        &self,
+        input: RunComputerInput,
+    ) -> Result<ToolCallResponse, GatewayError> {
+        self.run_tool(ToolInput::Computer(input), CancellationToken::new())
+            .await
+    }
+
     pub(crate) async fn run_tool(
         &self,
         mut input: ToolInput,
@@ -170,7 +178,7 @@ impl Gateway {
             let digest = fingerprint(&workspace, &input)?;
             let paths = match &input {
                 ToolInput::Code(input) => Some(CodePaths::validate(input, &quotas)),
-                ToolInput::Browser(_) => None,
+                ToolInput::Browser(_) | ToolInput::Computer(_) => None,
             };
             Ok::<_, GatewayError>((input, digest, workspace, paths))
         })
@@ -222,7 +230,9 @@ impl Gateway {
                     {
                         let response = match input {
                             ToolInput::Code(_) => gateway.recover_interrupted_call(&row).await,
-                            ToolInput::Browser(_) => crate::tools::interrupted_browser_call(&row),
+                            ToolInput::Browser(_) | ToolInput::Computer(_) => {
+                                crate::tools::interrupted_ui_call(&row)
+                            }
                         };
                         gateway.finish(response).await
                     }
@@ -259,6 +269,9 @@ impl Gateway {
                                 }
                                 ToolInput::Browser(input) => {
                                     gateway.execute_browser(&row, input, &active.cancel).await
+                                }
+                                ToolInput::Computer(input) => {
+                                    gateway.execute_computer(&row, input, &active.cancel).await
                                 }
                             }
                         };
@@ -489,6 +502,11 @@ fn fingerprint(workspace: &str, input: &ToolInput) -> Result<[u8; 32], GatewayEr
     match input {
         ToolInput::Code(input) => {
             serde_json::to_writer(&mut hash, &(prefix.0, prefix.1, prefix.2, input))
+        }
+        ToolInput::Computer(input) => {
+            let mut document = serde_json::to_value(input).map_err(|_| GatewayError::Internal)?;
+            document.sort_all_objects();
+            serde_json::to_writer(&mut hash, &(prefix.0, prefix.1, prefix.2, document))
         }
         ToolInput::Browser(input) => {
             let mut document = serde_json::to_value(input).map_err(|_| GatewayError::Internal)?;

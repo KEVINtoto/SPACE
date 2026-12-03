@@ -6,12 +6,13 @@ use std::{
 
 use agent_mock_space::{MockConfig, MockSpace, router as mock_router};
 use agent_sandbox_protocol::{
-    BrowserAction, RunCodeInput, ToolCallResponse, ToolCallStatus, ToolError, ToolErrorCode,
-    ToolUsage,
+    BrowserAction, ComputerAction, FrameToken, RunCodeInput, ToolCallResponse, ToolCallStatus,
+    ToolError, ToolErrorCode, ToolUsage,
     guest::{
         ActionOutcome, ActionReceipt, AuthState, BRIDGE_INLINE_BYTES, BRIDGE_RESPONSE_DIR,
         BridgeFile, BridgeFileKind, BridgeReply, BrowserActionRequest, BrowserActionResponse,
-        BrowserArtifact, BrowserPolicy, GUEST_TOKEN_FILE, GUEST_TOKEN_HEADER, bridge_file_id,
+        BrowserArtifact, BrowserPolicy, ComputerActionRequest, ComputerActionResponse,
+        ComputerFrame, ComputerResult, GUEST_TOKEN_FILE, GUEST_TOKEN_HEADER, bridge_file_id,
     },
     policy::BusyPolicy,
 };
@@ -108,6 +109,9 @@ struct GuestState {
     cancel_boot: Option<Uuid>,
     cleaned_responses: usize,
     port_requests: usize,
+    observed_ports: Vec<u64>,
+    computer_calls: usize,
+    bridge_cancels: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -197,6 +201,71 @@ impl Guest {
                     Err(reply) => reply,
                 }
             }
+            "/v1/computer/action" => {
+                let action: ComputerActionRequest = serde_json::from_value(body).unwrap();
+                assert_eq!(action.boot_id, self.boot);
+                assert!(*method == Method::POST && self.state.lock().unwrap().policy.is_some());
+                self.state.lock().unwrap().computer_calls += 1;
+                let frame_id = FrameToken {
+                    boot_epoch: 192,
+                    seq: 2,
+                };
+                let (status, outcome) = match action.action {
+                    ComputerAction::Observe => (
+                        StatusCode::OK,
+                        ActionOutcome::Succeeded {
+                            response: ComputerActionResponse {
+                                result: ComputerResult {
+                                    frame_id: Some(frame_id),
+                                    ..Default::default()
+                                },
+                                frames: vec![ComputerFrame {
+                                    frame_id,
+                                    width: 1,
+                                    height: 1,
+                                    active_window: None,
+                                    data_base64: STANDARD.encode(png()),
+                                }],
+                            },
+                        },
+                    ),
+                    ComputerAction::Click { .. } => {
+                        assert_eq!(action.expected_frame_id.map(|id| id.boot_epoch), Some(99));
+                        (
+                            StatusCode::CONFLICT,
+                            ActionOutcome::Failed {
+                                error: ToolError {
+                                    code: ToolErrorCode::StaleFrame,
+                                    message: "fixture baseline changed".into(),
+                                    retryable: true,
+                                    details: json!({"reason": "generation_mismatch", "current_frame_id": frame_id}),
+                                },
+                            },
+                        )
+                    }
+                    ComputerAction::Wait { .. } => {
+                        self.state.lock().unwrap().active_action = Some(action.action_id);
+                        self.barrier.running.add_permits(1);
+                        self.barrier.released.cancelled().await;
+                        (
+                            StatusCode::CONFLICT,
+                            ActionOutcome::Failed {
+                                error: cancelled_error(),
+                            },
+                        )
+                    }
+                    other => panic!("unexpected computer action {other:?}"),
+                };
+                reply(
+                    status,
+                    serde_json::to_value(ActionReceipt {
+                        action_id: action.action_id,
+                        boot_id: self.boot,
+                        outcome,
+                    })
+                    .unwrap(),
+                )
+            }
             _ => {
                 assert_eq!(*method, Method::POST);
                 let id = path
@@ -213,7 +282,7 @@ impl Guest {
                         state.cancel_boot.unwrap_or(self.boot),
                     )
                 };
-                let outcome = if active {
+                let outcome: ActionOutcome = if active {
                     self.barrier.requested.add_permits(1);
                     take(&self.barrier.confirm).await;
                     self.state.lock().unwrap().active_action = None;
@@ -294,12 +363,14 @@ impl Guest {
             .iter()
             .map(|arg| arg.as_str().unwrap())
             .collect();
+        let service = args[2];
+        assert!(matches!(service, "browser" | "computer"));
         assert_eq!(
             &args[..4],
             [
                 "/usr/local/bin/agent-guest-ctl",
                 "--service",
-                "browser",
+                service,
                 "--op"
             ]
         );
@@ -310,9 +381,14 @@ impl Guest {
                 (Method::PUT, "/v1/policy".into(), Some(*file))
             }
             ["action", "--request-file", file, "--unlink-request"] => {
-                (Method::POST, "/v1/browser/action".into(), Some(*file))
+                (Method::POST, format!("/v1/{service}/action"), Some(*file))
             }
             ["cancel", "--action-id", id] => {
+                self.state
+                    .lock()
+                    .unwrap()
+                    .bridge_cancels
+                    .push(service.to_owned());
                 (Method::POST, format!("/v1/actions/{id}:cancel"), None)
             }
             args => panic!("unexpected bridge arguments {args:?}"),
@@ -439,7 +515,15 @@ async fn native_guest(State(guest): State<Guest>, request: Request, next: Next) 
             .into_response();
     }
     if path.ends_with("/port-sessions") {
-        guest.state.lock().unwrap().port_requests += 1;
+        let (parts, body) = request.into_parts();
+        let data = to_bytes(body, BRIDGE_INLINE_BYTES).await.unwrap();
+        let payload: Value = serde_json::from_slice(&data).unwrap();
+        {
+            let mut state = guest.state.lock().unwrap();
+            state.port_requests += 1;
+            state.observed_ports.push(payload["port"].as_u64().unwrap());
+        }
+        return next.run(Request::from_parts(parts, Body::from(data))).await;
     }
     let resource = path.rsplit('/').next().unwrap();
     if resource.starts_with("files:") || resource == "commands" {
@@ -532,9 +616,13 @@ impl Fixture {
     }
 
     async fn call(&self, input: Value) -> (StatusCode, Value) {
+        self.call_tool("run_browser", input).await
+    }
+
+    async fn call_tool(&self, tool: &str, input: Value) -> (StatusCode, Value) {
         let response = self
             .post("/v1/tools/call")
-            .json(&json!({"tool":"run_browser","input":input}))
+            .json(&json!({"tool":tool,"input":input}))
             .send()
             .await
             .unwrap();
@@ -874,4 +962,117 @@ async fn phase3_can_reopen_its_database_after_phase4_applies_browser_migrations(
     .await
     .unwrap();
     assert_eq!(preserved, legacy);
+}
+
+#[tokio::test]
+async fn computer_uses_both_transports_and_returns_the_same_stale_frame_error_over_mcp() {
+    for ports in [true, false] {
+        let fixture = Fixture::start(ports, |_| {}).await;
+        let observation = input("computer-observe", "observe");
+        let (status, observed) = fixture.call_tool("run_computer", observation.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{observed}");
+        assert_eq!(observed["result"]["frame_id"], "frm_192_2");
+        assert_eq!(
+            observed["result"]["frames"][0]["artifact_id"],
+            observed["artifacts"][0]["artifact_id"]
+        );
+        assert_eq!(
+            observed["artifacts"][0]["sha256"],
+            hex::encode(Sha256::digest(png()))
+        );
+        let (_, replay) = fixture.call_tool("run_computer", observation).await;
+        assert_eq!(replay["redacted_on_replay"], true);
+        assert_eq!(replay["result"], json!({"frame_id":"frm_192_2"}));
+
+        let session = fixture.mcp_session().await;
+        let mut click = input("computer-stale-http", "click");
+        click["x"] = json!(10);
+        click["y"] = json!(20);
+        click["expected_frame_id"] = json!("frm_99_1");
+        let (status, stale) = fixture.call_tool("run_computer", click.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(stale["error"]["code"], "STALE_FRAME");
+        assert_eq!(stale["error"]["details"]["current_frame_id"], "frm_192_2");
+        click["call_id"] = json!("computer-stale-mcp");
+        let mcp = mcp_json(fixture.rpc(Some(&session), json!({
+            "jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_computer","arguments":click}
+        })).await).await;
+        assert_eq!(mcp["result"]["isError"], true);
+        assert_eq!(mcp["result"]["structuredContent"]["error"], stale["error"]);
+
+        let state = fixture.guest.state.lock().unwrap();
+        assert_eq!(state.computer_calls, 3);
+        assert!(state.observed_ports.contains(&892));
+        assert!(state.operations.contains(&(
+            if ports { "port" } else { "bridge" }.into(),
+            "/v1/computer/action".into()
+        )));
+        assert_eq!(state.cleaned_responses, usize::from(!ports));
+    }
+}
+
+#[tokio::test]
+async fn computer_cancellation_holds_the_shared_desktop_lock_until_guest_cleanup() {
+    for mismatched_boot in [false, true] {
+        let fixture = Arc::new(
+            Fixture::start(!mismatched_boot, |config| {
+                config.ui_busy_policy = BusyPolicy::Reject
+            })
+            .await,
+        );
+        if mismatched_boot {
+            fixture.guest.state.lock().unwrap().cancel_boot = Some(Uuid::now_v7());
+        }
+        let waiting = tokio::spawn({
+            let fixture = fixture.clone();
+            async move {
+                let mut wait = input("computer-cancel", "wait");
+                wait["duration_ms"] = json!(7000);
+                fixture.call_tool("run_computer", wait).await
+            }
+        });
+        take(&fixture.guest.barrier.running).await;
+        let cancel = fixture
+            .post("/v1/tools/calls/computer-cancel:cancel")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cancel.status(), StatusCode::ACCEPTED);
+        take(&fixture.guest.barrier.requested).await;
+        let (status, busy) = fixture
+            .call(input("browser-during-computer", "screenshot"))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(busy["error"]["code"], "IN_FLIGHT");
+        assert_eq!(fixture.guest.state.lock().unwrap().screenshots, 0);
+        fixture.guest.barrier.confirm.add_permits(1);
+        let (_, cancelled) = timeout(LIMIT, waiting).await.unwrap().unwrap();
+        if mismatched_boot {
+            assert_eq!(cancelled["error"]["code"], "OUTCOME_UNKNOWN");
+            let options = SqliteConnectOptions::new()
+                .filename(fixture.directory.path().join("gateway.sqlite3"));
+            let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+            let id: String = sqlx::query_scalar(sql!("SELECT action_id FROM pending_ui_actions"))
+                .fetch_one(&mut db)
+                .await
+                .unwrap();
+            assert!(
+                Uuid::parse_str(&id).is_err(),
+                "phase 4 must fail closed on this stored ID"
+            );
+            fixture.guest.state.lock().unwrap().cancel_boot = None;
+        } else {
+            assert_eq!(cancelled["error"]["code"], "CANCELLED");
+        }
+        let (status, after) = fixture
+            .call(input("browser-after-computer", "snapshot"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{after}");
+        if mismatched_boot {
+            assert_eq!(
+                fixture.guest.state.lock().unwrap().bridge_cancels,
+                ["computer", "computer"]
+            );
+        }
+    }
 }

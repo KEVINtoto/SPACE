@@ -106,6 +106,8 @@ impl GatewayConfig {
             "GATEWAY_MAX_ARTIFACT_BYTES",
             config.quotas.max_artifact_bytes,
         )?;
+        config.quotas.max_frame_bytes =
+            setting("GATEWAY_MAX_FRAME_BYTES", config.quotas.max_frame_bytes)?;
         config.quotas.process_memory_mib = setting(
             "GATEWAY_PROCESS_MEMORY_MIB",
             config.quotas.process_memory_mib,

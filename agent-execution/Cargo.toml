@@ -6,6 +6,7 @@ members = [
     "crates/space-client",
     "crates/mock-space",
     "crates/browserd",
+    "crates/computerd",
     "crates/guest-ctl",
 ]
 

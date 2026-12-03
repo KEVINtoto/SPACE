@@ -1,16 +1,17 @@
 # Agent execution for SPACE
 
-This Cargo workspace implements phases 1 through 4 of the
+This Cargo workspace implements phases 1 through 5 of the
 [implementation plan](../implementation_plan.md). It uses Rust 1.100.0 and
 builds independently of the SPACE server workspace.
 
 | Crate | Responsibility |
 | --- | --- |
 | `agent-sandbox-protocol` | Typed tool inputs, result envelopes, artifacts and lifecycle states |
-| `agent-tool-gateway` | SQLite workspaces, artifact storage, audit, and `run_code` and `run_browser` over HTTP and MCP |
+| `agent-tool-gateway` | SQLite workspaces, artifact storage, audit, and `run_code`, `run_browser`, and `run_computer` over HTTP and MCP |
 | `agent-space-client` | Native v1 sandbox, operation, command, process, file and port APIs |
 | `agent-mock-space` | HTTP and SSE simulator with local process and Docker execution backends |
 | `agent-browserd` | Linux guest Chromium service with a Rust CDP client and a versioned egress proxy |
+| `agent-computerd` | Linux guest screenshots, XTest input, clipboard and frame fencing |
 | `agent-guest-ctl` | Guest CLI for the local command bridge |
 
 ## Build and verify
@@ -64,7 +65,7 @@ paths resolve against `cwd`. Artifact imports resolve under the workspace's
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /healthz`, `GET /readyz` | Liveness and SQLite readiness |
-| `GET /v1/tools/schemas` | Run-code and run-browser input schemas and the shared result schema |
+| `GET /v1/tools/schemas` | Input schemas for all three tools and the shared result schema |
 | `POST /v1/tools/calls/{call_id}:cancel` | Request cancellation of an active call |
 | `POST /v1/workspaces`, `GET /v1/workspaces/{id}` | Create or inspect the workspace and its sandbox roles |
 | `POST /v1/workspaces/{id}:pause`, `:suspend`, `:wake` | Change workspace lifecycle |
@@ -95,6 +96,7 @@ cargo run -p agent-tool-gateway --locked -- --mcp-stdio
 | `GATEWAY_UI_BUSY_POLICY` | `wait` queues calls for the same desktop. `reject` returns `IN_FLIGHT` |
 | `GATEWAY_MAX_WORKSPACES`, `GATEWAY_MAX_PARALLEL_CALLS` | 16 workspaces and 8 concurrent calls |
 | `GATEWAY_MAX_OUTPUT_BYTES`, `GATEWAY_MAX_ARTIFACT_BYTES` | 1 MiB combined output and 32 MiB per import or collection |
+| `GATEWAY_MAX_FRAME_BYTES` | 4 MiB per PNG screenshot |
 | `GATEWAY_PROCESS_MEMORY_MIB`, `GATEWAY_PROCESS_TASKS` | Linux address-space and process soft isolation via `prlimit`, with defaults of 8192 MiB and 256 tasks |
 | `GATEWAY_SAMPLE_SANDBOX_STATS` | `false`. Enables a separate sandbox observation in `usage` |
 | `GATEWAY_AUTO_IDLE_LIFECYCLE_ENABLED` | `false`. When enabled, inherit the configured SPACE lifecycle policy |
@@ -169,6 +171,51 @@ same data directory. The optional browser migration has its own SQLx history.
 Phase 3 continues to serve `run_code` using the base history. When moving
 forward to phase 4 again, the Gateway reconciles pending browser actions
 before admitting additional UI work.
+
+## Run computer actions
+
+Use the desktop guest from the browser section with `agent-computerd` running
+as `agentui` alongside `agent-browserd`. The computer service listens on
+`0.0.0.0:892`, or on `127.0.0.1:892` with `--bind` for bridge-only
+deployments. It requires the initialization stamp, XTEST, and the
+`agentbrowser`-owned Xauthority for the local display `:99`. The Guest
+token and desktop lock are shared with the browser service.
+
+```sh
+curl -sS http://127.0.0.1:8787/v1/tools/call \
+  -H "Authorization: Bearer ${GATEWAY_API_TOKENS}" \
+  -H 'Content-Type: application/json' \
+  -d '{"tool":"run_computer","input":{"session_id":"browser-example","action":"observe"}}'
+```
+
+Pass `result.frame_id` as `expected_frame_id` on input actions. Smart
+fencing checks the active window, the target area for pointer actions, and
+overall screen changes. Strict fencing also requires the captured pixels to
+match exactly. A `STALE_FRAME` result includes `error.details.reason` and
+`current_frame_id`. Observe again before retrying input. Use
+`frame_fence: "none"` for intentional input without a screenshot baseline.
+
+PNG screenshots are available through `result.frames[].artifact_id`.
+Capture defaults to `post_action_settled`. Use `keyframes` for samples
+during and after an action, `before_and_after` for a pixel difference and its
+bounding box, or `none` to skip automatic capture. The minimum keyframe
+interval is 100 ms. Clipboard contents and window titles are omitted from
+default redacted replay. Use `clipboard_read` with `capture: "none"` to
+retrieve text alone.
+
+The phase 5 Gateway uses the existing database schema and reads phase 4
+browser receipts. Before rolling back to phase 4, drain the Gateway and resolve
+any pending computer action using phase 5. If a computer marker remains, phase 4
+blocks browser calls for that workspace until phase 5 confirms guest cleanup.
+Phase 4 can still serve code calls and browser calls for other workspaces.
+
+To exercise the X11 backend, supply a disposable Xvfb display with XTEST and
+its authority file. The display is used for input injection and clipboard tests.
+
+```sh
+AGENT_TEST_X11_DISPLAY=:130 AGENT_TEST_X11_AUTHORITY=/path/to/Xauthority \
+  cargo test -p agent-computerd --lib --locked xvfb_fences_input_and_serves_clipboard_and_cancel_receipts -- --ignored
+```
 
 ## SPACE client
 
