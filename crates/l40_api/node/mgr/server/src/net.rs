@@ -14,6 +14,7 @@ pub use pplx_space_netns::{
 
 pub const DEFAULT_MAX_SLOTS: u32 = 300;
 pub const SANDBOX_UID_RANGE_START: u32 = pplx_space_host_layout::gateway::SANDBOX_UID_BASE;
+const MPTCP_ENABLED_SYSCTL: &str = "net.mptcp.enabled";
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkTeardownError {
@@ -369,7 +370,7 @@ pub fn setup_network(
     }
     native::add_host_route(net, pod_netns)
         .map_err(|source| NetworkSetupError::HostRoute { source })?;
-    native::setup_namespace_sysctls(ns).map_err(|detail| NetworkSetupError::Sysctl {
+    setup_namespace_sysctls(ns).map_err(|detail| NetworkSetupError::Sysctl {
         key: "namespace",
         source: detail,
     })?;
@@ -582,7 +583,7 @@ pub fn reset_network_slot(ns: &str, net: &NetId, pod_netns: Option<&str>) -> Res
         ensure_root_ip_forward()?;
     }
     native::add_host_route(net, pod_netns).map_err(|error| error.to_string())?;
-    native::setup_namespace_sysctls(ns).map_err(|error| error.to_string())?;
+    setup_namespace_sysctls(ns).map_err(|error| error.to_string())?;
 
     Ok(())
 }
@@ -801,6 +802,27 @@ pub fn try_ns_sysctl_check(ns: &str, key: &str, expected: &str) -> Result<bool, 
             key: key.to_string(),
             detail,
         })
+}
+
+fn setup_namespace_sysctls(ns: &str) -> Result<(), NetworkOpError> {
+    native::setup_namespace_sysctls(ns)?;
+    if native::kernel_lacks_mptcp() {
+        return Ok(());
+    }
+    native::write_sysctl(Some(ns), MPTCP_ENABLED_SYSCTL, "0").map_err(NetworkOpError::transient)?;
+    if !try_ns_sysctl_check(ns, MPTCP_ENABLED_SYSCTL, "0")
+        .map_err(|error| NetworkOpError::transient(error.to_string()))?
+    {
+        return Err(NetworkOpError::transient("namespace MPTCP is not disabled"));
+    }
+    Ok(())
+}
+
+pub(crate) fn try_ns_mptcp_disabled(ns: &str) -> Result<bool, NetworkProbeError> {
+    if native::kernel_lacks_mptcp() {
+        return Ok(true);
+    }
+    try_ns_sysctl_check(ns, MPTCP_ENABLED_SYSCTL, "0")
 }
 
 #[cfg(target_os = "linux")]

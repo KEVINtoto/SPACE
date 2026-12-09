@@ -103,10 +103,13 @@ pub fn setup_namespace_sysctls(ns: &str) -> Result<(), NetworkOpError> {
             "net.ipv4.conf.all.rp_filter=0",
             "net.ipv4.conf.tap0.src_valid_mark=0",
             "net.ipv4.conf.all.src_valid_mark=0",
-            "net.mptcp.enabled=0",
         ],
     )
     .map_err(NetworkOpError::transient)
+}
+
+pub(super) fn kernel_lacks_mptcp() -> bool {
+    false
 }
 
 pub fn add_host_route(net: &NetId, ns: Option<&str>) -> Result<(), NetworkOpError> {

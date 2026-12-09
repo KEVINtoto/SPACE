@@ -1181,7 +1181,7 @@ fn validate_slot_network(
             "namespace src_valid_mark is not disabled".to_string(),
         ));
     }
-    if !net::try_ns_sysctl_check(&ns, "net.mptcp.enabled", "0")? {
+    if !net::try_ns_mptcp_disabled(&ns)? {
         return Err(SlotValidationError::Invalid(
             "namespace MPTCP is not disabled".to_string(),
         ));

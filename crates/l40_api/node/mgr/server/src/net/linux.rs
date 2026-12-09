@@ -1,5 +1,7 @@
 use std::fs;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
 
 pub use pplx_space_netns::{
     add_netns, add_tproxy_rule_tolerant, clear_tproxy_policy_routing, default_iface,
@@ -142,8 +144,25 @@ pub fn setup_namespace_sysctls(ns: &str) -> Result<(), NetworkOpError> {
     write_sysctl(Some(ns), "net.ipv4.conf.tap0.src_valid_mark", "0")
         .map_err(NetworkOpError::transient)?;
     write_sysctl(Some(ns), "net.ipv4.conf.all.src_valid_mark", "0")
-        .map_err(NetworkOpError::transient)?;
-    write_sysctl(Some(ns), "net.mptcp.enabled", "0").map_err(NetworkOpError::transient)
+        .map_err(NetworkOpError::transient)
+}
+
+pub(super) fn kernel_lacks_mptcp() -> bool {
+    mptcp_unavailable(Path::new("/proc/sys/net/mptcp/enabled"), || {
+        socket2::Socket::new(
+            socket2::Domain::IPV4,
+            socket2::Type::STREAM,
+            Some(socket2::Protocol::from(libc::IPPROTO_MPTCP)),
+        )
+        .map(drop)
+    })
+}
+
+fn mptcp_unavailable(sysctl_path: &Path, open_socket: impl FnOnce() -> io::Result<()>) -> bool {
+    // An absent procfs entry alone could come from a mount restriction. Linux returns
+    // EPROTONOSUPPORT when MPTCP was not built and ENOPROTOOPT when disabled by sysctl.
+    matches!(sysctl_path.try_exists(), Ok(false))
+        && matches!(open_socket(), Err(error) if error.raw_os_error() == Some(libc::EPROTONOSUPPORT))
 }
 
 pub fn add_host_route(net: &NetId, ns: Option<&str>) -> Result<(), NetworkOpError> {
@@ -255,3 +274,7 @@ pub(crate) fn guest_dhcp_socket(ns: &str) -> std::io::Result<std::net::UdpSocket
         Ok(socket.into())
     })
 }
+
+#[cfg(test)]
+#[path = "linux/tests.rs"]
+mod tests;
