@@ -26,6 +26,8 @@ use rtnetlink::{Handle, IpVersion, LinkUnspec, LinkVeth, RouteMessageBuilder, ne
 
 use crate::{DefaultIfaceError, NetnsEnterError, NetworkOpError, NetworkProbeError, TapOwnership};
 
+mod tc;
+
 const NETNS_DIR: &str = "/run/netns";
 const NETLINK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Linux UAPI `IFLA_TUN_OWNER` (`include/uapi/linux/if_link.h`).

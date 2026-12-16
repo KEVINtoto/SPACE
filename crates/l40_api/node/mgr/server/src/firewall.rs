@@ -574,6 +574,15 @@ pub const TPROXY_RT_TABLE: u32 = pplx_space_net_common::proxy::TPROXY_RT_TABLE;
 
 /// Table name for the TPROXY mangle rules.
 const PROXY_TABLE: &str = "proxy";
+#[cfg(any(test, all(target_os = "linux", feature = "ebpf")))]
+const EBPF_DIVERT_CANDIDATE: u32 = 1 << 31;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SocketDivert {
+    Nft,
+    #[cfg(any(test, all(target_os = "linux", feature = "ebpf")))]
+    Ebpf,
+}
 
 /// Set up net-gateway TPROXY rules inside a namespace:
 /// 1. TPROXY TCP/UDP traffic from tap0 to net-gateway proxy ports.
@@ -584,21 +593,46 @@ const PROXY_TABLE: &str = "proxy";
 /// 6. Create "inbound" chain at priority -1 for guest port allowlist (empty = all closed).
 ///
 /// Requires policy routing to be set up separately via `setup_tproxy_policy_routing`.
-pub fn setup_netgtw_tproxy_rules(
+pub(crate) fn setup_netgtw_tproxy_rules(
     ns: &str,
     uid: u32,
     vpeer: &str,
     dhcp: bool,
+    divert: SocketDivert,
 ) -> FirewallResult<()> {
     ensure_namespace_forward_drop_rules(ns, vpeer)?;
-    apply_nft_json(&netgtw_tproxy_rules_json(uid, dhcp), Some(ns))
+    apply_nft_json(
+        &netgtw_tproxy_rules_json(uid, vpeer, dhcp, divert),
+        Some(ns),
+    )
 }
 
-fn netgtw_tproxy_rules_json(uid: u32, dhcp: bool) -> String {
+fn netgtw_tproxy_rules_json(uid: u32, _vpeer: &str, dhcp: bool, divert: SocketDivert) -> String {
     // This function exclusively owns proxy/prerouting and proxy/divert; other
     // callers must not add rules there. Rebuild both in one nft transaction so
     // legacy broad reply exceptions cannot survive ahead of the corrected rules.
     let guest_gateway = crate::net::GUEST_GATEWAY;
+    let mark = serde_json::json!({"meta": {"key": "mark"}});
+    let (outbound_mark, divert_expressions) = match divert {
+        SocketDivert::Nft => (
+            mark,
+            r#"{ "match": { "left": { "socket": { "key": "transparent" } }, "right": 1, "op": "==" } }"#.to_owned(),
+        ),
+        #[cfg(any(test, all(target_os = "linux", feature = "ebpf")))]
+        SocketDivert::Ebpf => {
+            // TC runs before prerouting. Mask its transient bit for the
+            // existing anti-loop comparison and only consume it in divert.
+            let outbound = serde_json::json!({"&": [mark, !EBPF_DIVERT_CANDIDATE]});
+            let ingress = serde_json::json!({"match": {
+                "left": {"meta": {"key": "iifname"}},
+                "right": {"set": [crate::net::TAP_DEVICE, _vpeer]}, "op": "in"
+            }});
+            let candidate = serde_json::json!({"match": {
+                "left": {"&": [mark, EBPF_DIVERT_CANDIDATE]}, "right": 0, "op": "!="
+            }});
+            (outbound, format!("{ingress}, {candidate}"))
+        }
+    };
     let dhcp_rule = if dhcp {
         format!(
             "{},",
@@ -619,7 +653,7 @@ fn netgtw_tproxy_rules_json(uid: u32, dhcp: bool) -> String {
   {dhcp_rule}
   {{ "add": {{ "rule": {{ "family": "ip", "table": "{PROXY_TABLE}", "chain": "prerouting",
     "expr": [
-      {{ "match": {{ "left": {{ "meta": {{ "key": "mark" }} }},
+      {{ "match": {{ "left": {outbound_mark},
                      "right": {OUTBOUND_MARK}, "op": "==" }} }},
       {{ "return": null }}
     ] }} }} }},
@@ -668,8 +702,7 @@ fn netgtw_tproxy_rules_json(uid: u32, dhcp: bool) -> String {
     "expr": [
       {{ "match": {{ "left": {{ "meta": {{ "key": "l4proto" }} }},
                      "right": "tcp", "op": "==" }} }},
-      {{ "match": {{ "left": {{ "socket": {{ "key": "transparent" }} }},
-                     "right": 1, "op": "==" }} }},
+      {divert_expressions},
       {{ "mangle": {{ "key": {{ "meta": {{ "key": "mark" }} }}, "value": {TPROXY_MARK} }} }},
       {{ "accept": null }}
     ] }} }} }},
@@ -677,8 +710,7 @@ fn netgtw_tproxy_rules_json(uid: u32, dhcp: bool) -> String {
     "expr": [
       {{ "match": {{ "left": {{ "meta": {{ "key": "l4proto" }} }},
                      "right": "udp", "op": "==" }} }},
-      {{ "match": {{ "left": {{ "socket": {{ "key": "transparent" }} }},
-                     "right": 1, "op": "==" }} }},
+      {divert_expressions},
       {{ "mangle": {{ "key": {{ "meta": {{ "key": "mark" }} }}, "value": {TPROXY_MARK} }} }},
       {{ "accept": null }}
     ] }} }} }},

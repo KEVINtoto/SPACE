@@ -951,8 +951,16 @@ impl NodeManagerService {
             .emit_with(details());
             let dhcp = self.recorded_guest_network(req.sandbox_id.clone()).await?
                 == pplx_space_execution_spec::guest_image::GuestNetwork::SlotDhcpV1;
-            net::setup_tproxy(&ns_name, process_uid, &vpeer, dhcp).map_err(|e| {
-                let status = Status::internal(format!("setup tproxy failed: {e}"));
+            let namespace = ns_name.clone();
+            tokio::task::spawn_blocking(move || {
+                net::setup_tproxy(&namespace, process_uid, &vpeer, dhcp)
+            })
+            .await
+            .map_err(|error| Status::internal(format!("tproxy setup task failed: {error}")))
+            .and_then(|result| {
+                result.map_err(|error| Status::internal(format!("setup tproxy failed: {error}")))
+            })
+            .inspect_err(|status| {
                 SandboxEvent::new(
                     typed_sandbox_id,
                     SandboxEventType::NetworkPolicyEnforcementFailed,
@@ -960,7 +968,6 @@ impl NodeManagerService {
                 )
                 .emit_with(details().error(status.message().to_string()));
                 emit_launch_failed(typed_sandbox_id, &req.program, status.message());
-                status
             })?;
             SandboxEvent::new(
                 typed_sandbox_id,

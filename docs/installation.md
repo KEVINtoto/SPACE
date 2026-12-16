@@ -258,6 +258,7 @@ Keep installation settings consistent across steps. The guide explicitly sets th
 | `INSTALL_DIR` | Explicitly set to `$HOME/.local/bin` | Destination for prerequisite tools. |
 | `SPACE_VENDOR_ROOT` | Explicitly set to `$HOME/.local/share/space/vendor` | Firecracker and guest kernel artifacts. |
 | `SPACE_KIND_CLUSTER` | Explicitly set to `space-local` | Kind cluster name; context is `kind-space-local`. |
+| `SPACE_KIND_EBPF` | Defaults to `false` | Set to `true` to use the eBPF ingress classifier for unfragmented IPv4 TCP and UDP transparent socket matching. The Linux host must provide kernel BTF, TC eBPF classifiers, and `nft_tproxy`. |
 | `SPACE_CONSOLE_PASSWORD` | Defaults to `password` when unset | Initial `root@local` login password for a locked account. |
 | `SPACE_KIND_DATA_ROOT` | Defaults to `$HOME/.kind-data` when not already set | Host-side backing storage for node containerd data. This guide does not override it. |
 | `SPACE_BOOTSTRAP_TIMEOUT` | Defaults to `1800` seconds when not already set | The longest each wait of the bring-up may take: Tilt's start, the first build and the API, each Job, each rollout (the Datadog Agent's included), and node publication. A positive number of seconds. Not a sandbox or command timeout. |

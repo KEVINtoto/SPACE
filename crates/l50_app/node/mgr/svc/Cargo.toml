@@ -35,7 +35,12 @@ anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 
 # internal
-pplx-space-node-mgr = { workspace = true }
 pplx-space-service-host = { workspace = true }
 pplx-space-service-lifecycle = { workspace = true }
 pplx-space-tokio-runtime = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pplx-space-node-mgr = { workspace = true, features = ["ebpf"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+pplx-space-node-mgr = { workspace = true }

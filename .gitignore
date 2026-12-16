@@ -34,3 +34,4 @@ infra/space/kind/private.env
 /.bazelrc.user
 
 .vscode/
+agent-execution/target/

@@ -45,6 +45,9 @@ artifactInstalls:
 # node image's staging reads its own /etc/space/kind-node.env, not this value.
 loopDeviceTarget: ""
 
+# Opt in to the eBPF IPv4 transparent socket classifier on a supported Linux host.
+ebpf: false
+
 # Optional per-rootfs operations/s ceiling; empty retains saved assignments.
 diskIoMaxOperationsPerSec: ""
 

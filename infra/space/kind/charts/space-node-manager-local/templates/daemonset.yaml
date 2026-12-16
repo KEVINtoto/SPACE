@@ -1,3 +1,6 @@
+{{- if not (kindIs "bool" .Values.ebpf) }}
+{{- fail "ebpf must be a boolean" }}
+{{- end }}
 {{- $ctx := dict "ctx" . "component" "node-manager" -}}
 {{- include "space-node-service.serviceAccount" $ctx }}
 ---
@@ -257,6 +260,10 @@ spec:
             # vendor downloads on this hostPath before kubelet starts.
             - name: SPACE_FIRECRACKER_VENDOR_DIR
               value: /space/bin/runtime/firecracker
+            {{- if .Values.ebpf }}
+            - name: SPACE_NODEMGR_EBPF_OBJECT
+              value: /opt/space/lib/space-ebpf-divert.bpf.o
+            {{- end }}
             # Sandbox volume DEKs come straight from the authority, which
             # admits GetOrIssueSandboxVolumeDek only from node-manager, never
             # through the node agent

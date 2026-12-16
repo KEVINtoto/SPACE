@@ -40,6 +40,7 @@
 #   SPACE_KIND_RUST_BUILD, SPACE_KIND_SUBSTRATE, SPACE_LOOP_DEVICE_TARGET,
 #   SPACE_KIND_PRUNE_SUPERSEDED_IMAGES,
 #   SPACE_TILT_PRUNE_HOST_IMAGES, SPACE_TILT_MAX_PARALLEL_UPDATES,
+#   SPACE_KIND_EBPF
 #   SPACE_SEED_OUTPUT_DIR    see infra/space/kind/README.md
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN,
 #   SPACE_CREDMGR_SECRETS_MANAGER_ROLE_ARN
@@ -92,6 +93,10 @@ die() { printf '[up] ERROR: %s\n' "$*" >&2; exit 1; }
 # the library refuses a bad timeout only once it is starting Tilt.
 [[ "$BOOTSTRAP_TIMEOUT" =~ ^[1-9][0-9]*$ ]] \
   || die "SPACE_BOOTSTRAP_TIMEOUT must be a positive integer number of seconds, not '$BOOTSTRAP_TIMEOUT'"
+case "${SPACE_KIND_EBPF:-false}" in
+  true|false) ;;
+  *) die "SPACE_KIND_EBPF must be true or false" ;;
+esac
 TELEMETRY_JSON="$(python3 "$KIND_DIR/scripts/datadog_backend.py" preflight --for-deployment)"
 DATADOG_MODE="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["backend"])' <<<"$TELEMETRY_JSON")"
 TELEMETRY_MODE="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["mode"])' <<<"$TELEMETRY_JSON")"
@@ -140,6 +145,7 @@ TILT_SETTINGS=(
   SPACE_KIND_OBSERVABILITY_CONFIG=
   SPACE_TILT_MAX_PARALLEL_UPDATES=8
   SPACE_LOOP_DEVICE_TARGET=
+  SPACE_KIND_EBPF=false
   SPACE_KIND_PRUNE_SUPERSEDED_IMAGES=1
   SPACE_TILT_PRUNE_HOST_IMAGES=1
   SPACE_SEED_OUTPUT_DIR="$HOME/.space-devbox/kind/seed/build"

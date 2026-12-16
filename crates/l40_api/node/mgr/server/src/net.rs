@@ -1,6 +1,7 @@
 use crate::host_command::Command;
 use pplx_space_linux_ids::LinuxNetworkSlot;
 use std::io;
+use std::path::PathBuf;
 use std::process::{ExitStatus, Output};
 use std::sync::OnceLock;
 
@@ -15,6 +16,26 @@ pub use pplx_space_netns::{
 pub const DEFAULT_MAX_SLOTS: u32 = 300;
 pub const SANDBOX_UID_RANGE_START: u32 = pplx_space_host_layout::gateway::SANDBOX_UID_BASE;
 const MPTCP_ENABLED_SYSCTL: &str = "net.mptcp.enabled";
+const EBPF_OBJECT_ENV: &str = "SPACE_NODEMGR_EBPF_OBJECT";
+
+#[cfg(all(target_os = "linux", feature = "ebpf"))]
+mod ebpf;
+
+#[derive(Debug, thiserror::Error)]
+pub enum TproxySetupError {
+    #[error(transparent)]
+    Firewall(#[from] crate::firewall::FirewallError),
+    #[error("failed to install the TPROXY local route: {0}")]
+    LocalRoute(String),
+    #[error("{EBPF_OBJECT_ENV} must name an absolute path")]
+    RelativeBpfObject,
+    #[cfg(all(target_os = "linux", feature = "ebpf"))]
+    #[error(transparent)]
+    Bpf(#[from] ebpf::DivertError),
+    #[cfg(not(all(target_os = "linux", feature = "ebpf")))]
+    #[error("{EBPF_OBJECT_ENV} requires a Linux build with the ebpf feature")]
+    BpfUnavailable,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkTeardownError {
@@ -572,6 +593,10 @@ pub fn reset_network_slot(ns: &str, net: &NetId, pod_netns: Option<&str>) -> Res
     )
     .map_err(|e| e.to_string())?;
     crate::firewall::scrub_namespace_tables(ns).map_err(|e| e.to_string())?;
+    #[cfg(all(target_os = "linux", feature = "ebpf"))]
+    if std::env::var_os(EBPF_OBJECT_ENV).is_some() {
+        ebpf::remove(ns, &net.vpeer()).map_err(|error| error.to_string())?;
+    }
     clear_tproxy_policy_routing(ns);
     flush_namespace_transient_state(ns);
     native::reset_namespace_links(ns, net)?;
@@ -591,8 +616,25 @@ pub fn reset_network_slot(ns: &str, net: &NetId, pod_netns: Option<&str>) -> Res
 /// Set up TPROXY rules and policy routing in a namespace for net-gateway.
 /// `ns` — the network namespace name.
 /// `vpeer` — the vpeer interface name (for inbound DROP rule).
-pub fn setup_tproxy(ns: &str, uid: u32, vpeer: &str, dhcp: bool) -> Result<(), String> {
-    crate::firewall::setup_netgtw_tproxy_rules(ns, uid, vpeer, dhcp).map_err(|e| e.to_string())?;
+pub fn setup_tproxy(ns: &str, uid: u32, vpeer: &str, dhcp: bool) -> Result<(), TproxySetupError> {
+    use crate::firewall::SocketDivert;
+
+    let divert = if let Some(object) = std::env::var_os(EBPF_OBJECT_ENV) {
+        let object = PathBuf::from(object);
+        if !object.is_absolute() {
+            return Err(TproxySetupError::RelativeBpfObject);
+        }
+        #[cfg(not(all(target_os = "linux", feature = "ebpf")))]
+        return Err(TproxySetupError::BpfUnavailable);
+        #[cfg(all(target_os = "linux", feature = "ebpf"))]
+        {
+            ebpf::install(ns, vpeer, object)?;
+            SocketDivert::Ebpf
+        }
+    } else {
+        SocketDivert::Nft
+    };
+    crate::firewall::setup_netgtw_tproxy_rules(ns, uid, vpeer, dhcp, divert)?;
 
     // Use "replace" to be idempotent — the rule/route may already exist if
     // the namespace was reused (e.g., suspend → restore reuses the same ns).
@@ -601,7 +643,8 @@ pub fn setup_tproxy(ns: &str, uid: u32, vpeer: &str, dhcp: bool) -> Result<(), S
         crate::firewall::TPROXY_MARK,
         crate::firewall::TPROXY_RT_TABLE,
     );
-    native::replace_tproxy_route(ns, crate::firewall::TPROXY_RT_TABLE)?;
+    native::replace_tproxy_route(ns, crate::firewall::TPROXY_RT_TABLE)
+        .map_err(TproxySetupError::LocalRoute)?;
     Ok(())
 }
 

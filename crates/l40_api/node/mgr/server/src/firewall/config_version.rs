@@ -80,7 +80,12 @@ impl ConfigPart {
             Self::Proxy => [false, true]
                 .into_iter()
                 .flat_map(|dhcp| {
-                    let rendered = super::netgtw_tproxy_rules_json(SLOT_GATEWAY_UID, dhcp);
+                    let rendered = super::netgtw_tproxy_rules_json(
+                        SLOT_GATEWAY_UID,
+                        SLOT_VPEER,
+                        dhcp,
+                        super::SocketDivert::Nft,
+                    );
                     serde_json::from_str::<Ruleset>(&rendered)
                         .expect("the TPROXY builder renders an nftables JSON ruleset")
                         .nftables

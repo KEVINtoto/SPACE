@@ -545,10 +545,17 @@ fn inbound_reply_disable_fails_closed_without_rule_handle() {
     );
 }
 
-#[test]
-fn proxy_keeps_only_local_service_reply_exception() {
-    let generated: serde_json::Value =
-        serde_json::from_str(&netgtw_tproxy_rules_json(12345, false)).unwrap();
+#[rstest::rstest]
+#[case(SocketDivert::Nft)]
+#[case(SocketDivert::Ebpf)]
+fn proxy_keeps_only_local_service_reply_exception(#[case] divert: SocketDivert) {
+    let generated: serde_json::Value = serde_json::from_str(&netgtw_tproxy_rules_json(
+        12345,
+        "vpeer-test",
+        false,
+        divert,
+    ))
+    .unwrap();
     let rules: Vec<_> = generated["nftables"]
         .as_array()
         .unwrap()
@@ -956,11 +963,14 @@ fn udp443_guardrail_requires_source_validation_and_packaged_policy() {
     }
 }
 
-#[test]
-fn dhcp_bypass_is_owned_by_each_atomic_gateway_ruleset() {
+#[rstest::rstest]
+#[case(SocketDivert::Nft)]
+#[case(SocketDivert::Ebpf)]
+fn dhcp_bypass_is_owned_by_each_atomic_gateway_ruleset(#[case] divert: SocketDivert) {
     for dhcp in [false, true] {
         let generated: serde_json::Value =
-            serde_json::from_str(&netgtw_tproxy_rules_json(12345, dhcp)).unwrap();
+            serde_json::from_str(&netgtw_tproxy_rules_json(12345, "vpeer-test", dhcp, divert))
+                .unwrap();
         let commands = generated["nftables"].as_array().unwrap();
         let bypass = commands
             .iter()

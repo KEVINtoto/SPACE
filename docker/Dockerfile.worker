@@ -15,6 +15,24 @@ ARG AWS_CLI_IMAGE=public.ecr.aws/aws-cli/aws-cli:2.27.41
 FROM ${SPACE_RUST_BUILD_IMAGE} AS rust-build
 FROM ${AWS_CLI_IMAGE} AS aws-cli
 
+FROM public.ecr.aws/ubuntu/ubuntu:24.04 AS ebpf
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ARG BPF_LLVM_PACKAGE=1:21.1.8~++20251221032922+2078da43e25a-1~exp1~20251221153059.70
+ENV PATH="/root/.cargo/bin:${PATH}"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+       ca-certificates curl gcc libc6-dev libbpf-dev linux-libc-dev \
+    && curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o /usr/share/keyrings/llvm.asc \
+    && echo '8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  /usr/share/keyrings/llvm.asc' | sha256sum -c - \
+    && echo 'deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' > /etc/apt/sources.list.d/llvm.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+       "clang-21=$BPF_LLVM_PACKAGE" "llvm-21-dev=$BPF_LLVM_PACKAGE" \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.0 \
+    && LLVM_PREFIX=/usr/lib/llvm-21 LLVM_SYS_211_PREFIX=/usr/lib/llvm-21 \
+       cargo install --locked --version 0.11.1 --no-default-features --features llvm-21 bpf-linker
+COPY crates/l40_api/node/mgr/server/bpf /src/bpf
+RUN bash /src/bpf/build.sh /tmp/space-ebpf-divert.bpf.o
+
 FROM public.ecr.aws/ubuntu/ubuntu:24.04 AS space-btrfs-progs
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -139,6 +157,7 @@ RUN if printf '%s' "${SPACE_GIT_SHA}" | grep -Eq '^[0-9a-f]{40,64}$'; then \
 FROM runtime-deps
 
 LABEL org.opencontainers.image.title="space-worker"
+COPY --from=ebpf /tmp/space-ebpf-divert.bpf.o /opt/space/lib/space-ebpf-divert.bpf.o
 LABEL org.opencontainers.image.description="SPACE worker node services (node-manager + sandbox-manager)"
 
 # SPACE binaries

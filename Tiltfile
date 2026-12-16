@@ -1083,6 +1083,9 @@ k8s_resource(
 # that. Inherited from the environment so `SPACE_LOOP_DEVICE_TARGET=128 tilt up`
 # reaches the pod; unset renders nothing and the default applies.
 LOOP_DEVICE_TARGET = os.getenv("SPACE_LOOP_DEVICE_TARGET", "")
+EBPF = os.getenv("SPACE_KIND_EBPF") or "false"
+if EBPF not in ["true", "false"]:
+    fail("SPACE_KIND_EBPF must be true or false")
 # The release list is shared with the bring-up's DaemonSet waits.
 NODE_RELEASES = str(local(["bash", "infra/space/kind/lib/node-services.sh", "releases"], quiet = True)).strip().split("\n")
 watch_file("infra/space/kind/lib/node-services.sh")
@@ -1100,6 +1103,8 @@ for line in NODE_RELEASES:
         node_set.append("loopDeviceTarget={}".format(LOOP_DEVICE_TARGET))
     if service == "node-ctl" and NODECTL_POLL_INTERVAL_SECS:
         node_set.append("pollIntervalSecs={}".format(NODECTL_POLL_INTERVAL_SECS))
+    if service == "node-manager" and EBPF == "true":
+        node_set.append("ebpf=true")
     deploy_yaml(helm(chart, name = release, namespace = NAMESPACE, values = values, set = node_set))
     k8s_resource(
         "{}-{}".format(release, service),
