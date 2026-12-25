@@ -1,0 +1,50 @@
+use agent_sandbox_protocol::guest::ActionOutcome;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::*;
+
+#[test]
+fn querying_does_not_cancel_or_reserve() {
+    let boot = Uuid::now_v7();
+    let id = Uuid::now_v7();
+    let mut actions = Actions::new(boot);
+    let shutdown = CancellationToken::new();
+
+    assert!(matches!(actions.lookup(id), ReceiptLookup::Unknown));
+    let Ok(Admission::Started(token, _rx)) = actions.start(id, &shutdown) else {
+        panic!("lookup consumed the action ID");
+    };
+    assert!(matches!(actions.lookup(id), ReceiptLookup::Running));
+    assert!(!token.is_cancelled());
+
+    let receipt = StoredReceipt::new(boot, id, ActionOutcome::Succeeded { response: () });
+    actions.finish(id, receipt.clone());
+    let ReceiptLookup::Finished(found) = actions.lookup(id) else {
+        panic!("missing receipt");
+    };
+    assert!(Arc::ptr_eq(&found, &receipt));
+    assert!(matches!(
+        actions.start(id, &shutdown),
+        Ok(Admission::Finished(_))
+    ));
+}
+
+#[test]
+fn cancel_before_start_blocks_late_delivery() {
+    let mut actions = Actions::new(Uuid::now_v7());
+    let id = Uuid::now_v7();
+    assert!(matches!(actions.cancel(id), Ok(Cancellation::Finished(_))));
+    let result = actions.start(id, &CancellationToken::new());
+    assert!(matches!(result, Ok(Admission::Finished(_))));
+}
+
+#[test]
+fn evicted_body_still_occupies_the_id() {
+    let mut actions = Actions::new(Uuid::now_v7());
+    let id = Uuid::now_v7();
+    actions.finished.insert(id, None);
+    assert!(matches!(actions.lookup(id), ReceiptLookup::Evicted));
+    let result = actions.start(id, &CancellationToken::new());
+    assert!(matches!(result, Err(RegistryError::Expired)));
+}

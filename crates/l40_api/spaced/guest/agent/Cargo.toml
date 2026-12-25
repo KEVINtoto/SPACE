@@ -1,0 +1,37 @@
+[package]
+name = "pplx-space-spaced-guest-agent"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+jiff.workspace = true
+png.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+tonic.workspace = true
+uuid = { workspace = true, features = ["v7"] }
+x11rb.workspace = true
+xkeysym.workspace = true
+
+pplx-space-spaced-guest-protocol = { workspace = true }
+pplx-space-spaced-guest-ui-model = { workspace = true }
+
+[dev-dependencies]
+hyper-util = { workspace = true, features = ["tokio"] }
+nix = { workspace = true, features = ["user"] }
+tempfile = { workspace = true }
+tower = { workspace = true }
+
+[lints]
+workspace = true

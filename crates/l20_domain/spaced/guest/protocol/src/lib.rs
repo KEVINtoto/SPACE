@@ -34,6 +34,7 @@ pub mod process_limits;
 pub mod update;
 pub mod validate;
 pub mod wire;
+pub mod ui_frame;
 pub use validate::*;
 pub use wire::*;
 

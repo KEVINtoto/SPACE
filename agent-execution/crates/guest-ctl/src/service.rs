@@ -17,7 +17,8 @@ use subtle::ConstantTimeEq;
 use tokio::{fs::File, io::AsyncReadExt};
 
 pub use actions::{
-    Actions, Admission, Cancellation, CompletionRx, RegistryError, StoredReceipt, failed,
+    Actions, Admission, Cancellation, CompletionRx, ReceiptLookup, RegistryError, StoredReceipt,
+    failed,
 };
 
 pub async fn authenticate(

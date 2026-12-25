@@ -45,3 +45,15 @@ fn oversized_descriptor_is_a_terminal_contract_refusal() {
         }
     }
 }
+
+#[test]
+fn ui_is_opt_in() {
+    let linux = GuestPlatform::linux();
+    assert!(!linux.supports(GuestOperation::Observe));
+    assert!(!linux.supports(GuestOperation::Action));
+    let mut wire = linux.wire();
+    wire.operations.push(GuestOperation::Observe as i32);
+    let peer = GuestPlatform::parse(wire, GuestOs::Linux).unwrap();
+    assert!(peer.supports(GuestOperation::Observe));
+    assert!(!peer.supports(GuestOperation::Action));
+}

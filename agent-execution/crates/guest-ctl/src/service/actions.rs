@@ -301,8 +301,29 @@ impl Actions {
         }
         Ok(timestamp >= self.watermark_ms - MAX_ID_AGE_MS)
     }
+
+    pub fn lookup(&self, id: Uuid) -> ReceiptLookup {
+        if self.running.as_ref().is_some_and(|run| run.id == id) {
+            return ReceiptLookup::Running;
+        }
+        match self.known(id) {
+            Some(Ok(receipt)) => ReceiptLookup::Finished(receipt),
+            Some(Err(RegistryError::Expired)) => ReceiptLookup::Evicted,
+            Some(Err(_)) | None => ReceiptLookup::Unknown,
+        }
+    }
 }
 
 fn id_millis(id: Uuid) -> i64 {
     (id.as_u128() >> 80) as i64
 }
+
+pub enum ReceiptLookup {
+    Unknown,
+    Running,
+    Finished(Arc<StoredReceipt>),
+    Evicted,
+}
+
+#[cfg(test)]
+mod tests;

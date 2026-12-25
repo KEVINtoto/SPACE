@@ -1,26 +1,24 @@
 [package]
 name = "pplx-space-spaced-guest-protocol"
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-authors.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
-
 [dependencies]
-pplx-space-spaced-update = { workspace = true }
-uuid = { workspace = true }
-semver = { workspace = true }
 pplx-space-guest-process = { workspace = true }
 pplx-space-pii = { workspace = true }
+pplx-space-spaced-guest-ui-model = { workspace = true }
+pplx-space-spaced-update = { workspace = true }
 prost = { workspace = true }
 prost-types = { workspace = true }
+semver = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 tracing = { workspace = true }
+uuid = { workspace = true }
 zeroize = { workspace = true, features = ["derive"] }
 
 [build-dependencies]
@@ -28,3 +26,6 @@ anyhow = { workspace = true }
 pplx-space-common-proto-build = { workspace = true }
 pplx-space-spaced-build = { workspace = true }
 tonic-prost-build = { workspace = true }
+
+[lints]
+workspace = true

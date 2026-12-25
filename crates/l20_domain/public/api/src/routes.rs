@@ -254,6 +254,9 @@ native_operations! {
     PROXY_SESSION = NativeOperation::data_plane("/v1/sessions/{session_id}/proxy", Get, "proxySession", Incubating);
     LIST_TEMPLATES = NativeOperation::new("/v1/templates", Get, "listTemplates", Incubating);
     GET_TEMPLATE = NativeOperation::new("/v1/templates/{template_name}", Get, "getTemplate", Incubating);
+    TOOL_CALL_COMPUTER = NativeOperation::data_plane("/v1/sandboxes/{sandbox_id}/tools:computer", Post, "toolCallComputer", IncubatingHidden);
+    TOOL_CALL_BROWSER = NativeOperation::data_plane("/v1/sandboxes/{sandbox_id}/tools:browser", Post, "toolCallBrowser", IncubatingHidden);
+
 }
 
 #[cfg(test)]

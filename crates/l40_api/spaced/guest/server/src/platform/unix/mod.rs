@@ -176,6 +176,7 @@ mod memlock;
 mod meta;
 mod networking;
 use pplx_space_spaced_guest_port_forward as port_forward;
+mod desktop;
 #[cfg(test)]
 mod transport;
 #[path = "../../maintenance.rs"]
@@ -246,6 +247,7 @@ pub struct SpacedGuestServiceConfig {
     pub host_connector_type: HostConnectorType,
     pub local_socket_path: Option<PathBuf>,
     pub bridge_socket_path: Option<PathBuf>,
+    pub desktop_socket_path: Option<PathBuf>,
     pub guest_uptime_source: fn() -> Option<prost_types::Duration>,
     /// What a diagnostic-draining bridge Ping reports as used memory, in bytes.
     /// Configurable so a test can fix the value or its absence; the deployed
@@ -276,6 +278,11 @@ impl Default for SpacedGuestServiceConfig {
                 ),
             ),
             bridge_socket_path: Some(pplx_space_spaced_client::default_bridge_guest_uds_path()),
+            desktop_socket_path: Some(
+                pplx_space_guest_process::linux::paths::default_guest_uds_path(
+                    pplx_space_guest_process::linux::paths::SPACED_GUEST_AGENT_SOCKET_FILE,
+                ),
+            ),
             guest_uptime_source: read_guest_uptime,
             guest_memory_used_source: meta::guest_memory_used_bytes,
             default_operation_user: execution.default_operation_user,
@@ -310,6 +317,7 @@ struct SpacedGuestServiceInner {
     bridge_retry_policy: RetryPolicy,
     local_socket_path: Option<PathBuf>,
     bridge_socket_path: Option<PathBuf>,
+    desktop_socket_path: Option<PathBuf>,
     http2_preface_timeout: Duration,
     guest_uptime_source: fn() -> Option<prost_types::Duration>,
     guest_memory_used_source: fn() -> Option<u64>,
@@ -403,6 +411,7 @@ impl SpacedGuestService {
                 bridge_retry_policy: DEFAULT_COMMAND_RETRY_POLICY,
                 local_socket_path: config.local_socket_path,
                 bridge_socket_path: config.bridge_socket_path,
+                desktop_socket_path: config.desktop_socket_path,
                 http2_preface_timeout: config.http2_preface_timeout,
                 guest_uptime_source: config.guest_uptime_source,
                 guest_memory_used_source: config.guest_memory_used_source,

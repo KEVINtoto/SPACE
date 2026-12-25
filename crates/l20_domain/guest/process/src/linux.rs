@@ -9,6 +9,7 @@ pub mod paths {
     pub const SPACED_GUEST_SOCKET_FILE: &str = "spaced.sock";
     pub const SPACED_BRIDGE_GUEST_SOCKET_FILE: &str = "spaced-bridge-guest.sock";
     pub const SPACED_BRIDGE_HOST_SOCKET_FILE: &str = "spaced-bridge-host.sock";
+    pub const SPACED_GUEST_AGENT_SOCKET_FILE: &str = "space-agent.sock";
 
     /// Returns the default guest-side UDS path for a socket file.
     ///

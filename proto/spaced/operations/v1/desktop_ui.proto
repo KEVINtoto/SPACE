@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package space.spaced.operations.v1;
+
+enum UiSource {
+    UI_SOURCE_UNSPECIFIED = 0;
+    UI_SOURCE_COMPUTER = 1;
+    UI_SOURCE_BROWSER = 2;
+}
+
+message ObserveUiRequest {
+    UiSource source = 1;
+    uint32 max_bytes = 2;
+    uint64 desktop_generation = 3;
+}
+
+message UiFrameHeader {
+    string frame_id = 1;
+    uint32 width = 2;
+    uint32 height = 3;
+    uint32 total_bytes = 4;
+    bytes sha256 = 5;
+    uint64 desktop_generation = 6;
+}
+
+message UiFrameChunk {
+    uint32 offset = 1;
+    bytes data = 2;
+}
+
+message ObserveUiPart {
+    oneof part {
+        UiFrameHeader header = 1;
+        UiFrameChunk chunk = 2;
+    }
+}
+
+message GetUiStatusRequest {}
+
+message GetUiStatusResponse {
+    uint64 boot_id = 1;
+    uint64 desktop_generation = 2;
+    uint32 policy_version = 3;
+    bool ready = 4;
+}

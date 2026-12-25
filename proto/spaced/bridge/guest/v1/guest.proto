@@ -4,6 +4,7 @@ package space.spaced.bridge.guest.v1;
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 import "spaced/operations/v1/operations.proto";
+import "spaced/operations/v1/desktop_ui.proto";
 import "spaced/platform/v1/platform.proto";
 import "spaced/update/v1/update.proto";
 // SPACED_COMPAT_REMOVE_WHEN_MIN_GUEST_0_1_4: also requires MIN_HOST 0.1.4.
@@ -166,3 +167,10 @@ message NotifyResumeResponse {
 
 message FlushFilesystemsRequest {}
 message FlushFilesystemsResponse {}
+
+service DesktopUi {
+  rpc ObserveUi(space.spaced.operations.v1.ObserveUiRequest)
+    returns (stream space.spaced.operations.v1.ObserveUiPart);
+  rpc GetUiStatus(space.spaced.operations.v1.GetUiStatusRequest)
+    returns (space.spaced.operations.v1.GetUiStatusResponse);
+}

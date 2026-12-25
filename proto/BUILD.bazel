@@ -52,7 +52,7 @@ proto_library(
 
 proto_library(
     name = "spaced_operations_v1_proto",
-    srcs = ["spaced/operations/v1/operations.proto"],
+    srcs = ["spaced/operations/v1/operations.proto", "spaced/operations/v1/desktop_ui.proto"],
     strip_import_prefix = "/proto",
     visibility = ["//shim/proto:__subpackages__"],
     deps = [

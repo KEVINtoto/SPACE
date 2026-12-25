@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>SPACE 架构演进评审 · CubeSandbox 对照</title><style>*{box-sizing:border-box}
+:root{--paper:#f4f6f5;--ink:#162830;--mute:#51636a;--line:#d8e0df;--teal:#08675d;--tint:#e8f5ee;--priority:#a03a23}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;line-height:1.85;font-size:16px}
+main{max-width:1260px;margin:auto;padding:38px 32px 90px;display:grid;grid-template-columns:212px minmax(0,1fr);gap:36px}
+aside{position:sticky;align-self:start;top:26px}
+nav{display:grid;gap:4px}
+a{color:var(--teal);text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{color:#003c35;background:var(--tint)}
+nav a{display:flex;align-items:center;gap:12px;padding:7px 9px;font-weight:550;color:#27414a;text-decoration:none;font-size:14px;border-radius:5px}
+nav a:hover{background:#dbece5}
+nav em,.eyebrow,.pill,.num,.ln{font:600 12px/1.45 ui-monospace,"Cascadia Mono",monospace;letter-spacing:.06em}
+nav em,.num{color:var(--teal)}
+.logo{font-size:17px;font-weight:800;letter-spacing:.14em;margin:10px 0 24px 9px}
+.logo span{color:var(--teal)}
+.label{font-size:12px;color:var(--mute);margin:20px 0 12px 9px}
+header,section{padding:32px 38px;margin-bottom:22px;min-width:0;background:white;border-radius:12px;border:1px solid var(--line);overflow-wrap:anywhere}
+header{color:white;background:#143f42;border:0}
+header p{color:#ecf5f2;font-size:17px}
+header p:last-child{font-size:13px;line-height:1.8;color:#b6d8d2;margin-bottom:0}
+header a,header .eyebrow{color:#91e6cc}
+header code{color:#e4faf1;background:#255153}
+h1,h2,h3{line-height:1.45;letter-spacing:-.015em;scroll-margin-top:25px}
+h1{font-size:clamp(27px,3.7vw,44px);margin:14px 0 16px}
+h2{font-size:clamp(21px,2.3vw,27px);margin:10px 0 20px}
+h3{font-size:20px;margin:28px 0 10px}
+section:target{outline:2px solid #559c8f}
+.num{display:inline-block;margin-right:14px}
+.pill{display:inline-block;padding:2px 9px;border-radius:4px;background:var(--tint);color:var(--teal);letter-spacing:normal}
+.p0{background:#fbeddf;color:var(--priority)}
+.p1{background:#fff3cb;color:#815512}
+p{margin:13px 0}
+blockquote{margin:12px 0 22px;background:#eef7f4;border-left:4px solid #298470;padding:8px 20px}
+li{padding-left:3px;margin:10px 0}
+ul,ol{padding-left:22px}
+code{font:0.9em/1.55 ui-monospace,"SFMono-Regular",Consolas,monospace;overflow-wrap:anywhere;color:#274853;background:#eff3f4;padding:1px 4px;border-radius:3px}
+.tablebox{overflow-x:auto;margin:20px 0;border:1px solid var(--line);border-radius:7px}
+table{font-size:14px;line-height:1.7;table-layout:fixed;border-collapse:collapse;width:100%;min-width:610px}
+thead{background:#e6f1ed;color:#164d47}
+th,td{text-align:left;vertical-align:top;padding:12px 14px}
+td{border-top:1px solid var(--line)}
+th:first-child,td:first-child{width:21%;font-weight:600}
+tr:nth-child(even){background:#fafbfb}
+details{border-top:1px solid var(--line);font-size:14px;margin-top:14px}
+summary{cursor:pointer;color:var(--teal);padding:13px 0 2px;font-weight:600}
+summary:focus-visible,a:focus-visible{outline:2px solid var(--teal)}
+.sources code{display:block;padding:5px 9px;margin-top:6px}
+.excerpt{margin:12px 0 0;padding:7px 12px;background:#f6f7f6;border-radius:6px}
+.line{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;margin:9px 0;line-height:1.8;color:#41535b}
+.ln{color:#597c79;padding-top:4px}
+footer{color:var(--mute);font-size:13px;text-align:center}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr);gap:18px;padding:18px 14px 50px}aside{position:static}.logo,.label{display:none}nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:1px}nav a{font-size:13px;padding:5px;gap:6px}section,header{padding:22px 18px}body{font-size:15px}}
+@media(max-width:590px){nav{grid-template-columns:repeat(2,minmax(0,1fr))}.line{grid-template-columns:34px minmax(0,1fr)}}
+@media print{body{background:white;font-size:11pt}main{display:block;padding:0}aside,details:not([open]),footer{display:none}section,header{border:0;padding:0;color:#162830;margin:18pt 0;outline:0!important}header,header p,header p:last-child,header a,header code,header .eyebrow{background:white;color:#162830}table{font-size:9.5pt;min-width:0}tr,blockquote,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}.tablebox{overflow:visible}}</style></head>
+<body><main><aside><div class="logo"><span>◫</span> SPACE</div><nav aria-label="章节"><a href="#overview"><em>↑ </em>评审结论</a><a href="#s1"><em>01</em>架构总论</a><a href="#s2"><em>02</em>路由与调用授权</a><a href="#s3"><em>03</em>网络与网关</a><a href="#s4"><em>04</em>分支与回滚</a><a href="#s5"><em>05</em>Direct 与回收</a><a href="#s6"><em>06</em>Agent 与 MCP</a><a href="#s7"><em>07</em>WASI 插件</a><a href="#s8"><em>08</em>容量与性能</a><a href="#s9"><em>09</em>实施路线图</a></nav><div class="label">P0　实施前解决<br>P1　试点前验证<br><br>各节末尾可展开原稿节选<br>及本地源码位置</div></aside>
+<article><header id="overview"><div class="eyebrow">SPACE　/　CUBESANDBOX　　 2026.12.16</div><h1>SPACE 架构演进评审</h1>
+<p><strong>建议保留四个方向，重写实施顺序。</strong> 先交付一个能安全重连的桌面工具调用，再验证一次快照能否可靠地派生多个独立环境。两者都能复用 SPACE 现有的授权、执行身份和恢复机制。共享网关、UFFD、内存超卖和多租户 Wasmtime 各有不同的失败模式，应分别立项、分别验收。</p>
+<p>评审日期为 2026-12-16。行号指原稿《SPACE 架构演进与重构深度分析》。本地基线为 <code>dev/net-ebpf</code> 的 <code>2868bad61</code>，另标出未提交的 eBPF 工作。对照 <a href="https://github.com/TencentCloud/CubeSandbox/tree/07287ef8adbaab211a79462443f7b398f815bd54">CubeSandbox 固定版本 07287ef8</a>。本评审核对了源码和文档，未实测延迟、容量或部署状态。P0 表示设计进入实施前须解决，P1 表示试点前须验证。</p>
+</header><section id="s1"><span class="num">01 / 09</span><span class="pill 综述">综述</span><h2>可直接替换原文的总论</h2><blockquote>
+<p>SPACE 以 PostgreSQL 记录生命周期意图，由控制器和节点协调执行。API 对每次授权负责，数据面承载已授权的流量，Worker 校验目标执行身份。工具调用、RL 环境和插件调用可以共享身份校验、限流、审计及流式传输，但三者分别需要动作回执、分支状态和调用级授权。网络加速可以独立演进。首轮验收应确认断线重试不会重复执行写操作，恢复后旧请求无法操作新实例，批量派生部分失败后资源仍可对账。</p>
+</blockquote>
+<p>原文 L9–57 把当前系统、在研变更和远期设想画在一起。建议改成两张图。现状图画出 PostgreSQL、控制器、Direct 和 Kubernetes 两种执行路径以及 Worker。目标图用虚线标出新增的授权、传输和状态，各自注明写入方与恢复方。<code>NativeFileAccessApi</code> 是可选路由的现成样例，部署范围需要另行确认。参见 <code>docs/architecture.md:55–60,120–176,279–289</code>。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>对照点</th>
+<th>CubeSandbox 提供的证据</th>
+<th>对 SPACE 的决策</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>部署和调度</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/kubernetes/architecture.md#L185-L208">Kubernetes 的 cube-node</a> 按计算节点托管 Cubelet 与出口组件。节点标识可保持稳定，Pod 端点会变化</td>
+<td>分开评估“是否用 Kubernetes 管节点”和“每个环境是否创建一个 Pod”。保留共享生命周期控制器，按节点能力选择执行方式</td>
+</tr>
+<tr>
+<td>数据面</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/architecture/overview.md#L61-L70">CubeProxy</a> 使用已发布路由，必要时请 CubeMaster 判断唤醒</td>
+<td>沿用 API 决定唤醒和归属的边界。缓存或复用连接期间仍要处理授权撤销和路由换代</td>
+</tr>
+<tr>
+<td>网络</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/architecture/network.md#L19-L56">CubeVS</a> 分开处理 TAP、外部回包和主机方向。<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/security-proxy.md#L49-L81">CubeEgress</a> 处理需要 L7 检查的流量</td>
+<td>借鉴分工和双向会话管理，逐项验证 SPACE 原有策略语义</td>
+</tr>
+<tr>
+<td>分支</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/snapshot-rollback-clone.md#L218-L251">SDK 和服务端有不同的失败语义</a></td>
+<td>先定批量结果、失败补偿、代次和清理，再选内存后端</td>
+</tr>
+<tr>
+<td>插件</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/mcp-gateway.md#L3-L38">MCP 预览功能</a> 将第三方服务运行在沙箱内，由代理转发</td>
+<td>平台内置工具可走原生 RPC。先用现有 VM 运行第三方服务，单独论证宿主 Wasmtime 的成本和隔离</td>
+</tr>
+</tbody>
+</table></div>
+<details><summary>对照原稿节选　·　4 行</summary><div class="excerpt"><div class="line"><span class="ln">L9</span><span>四个需求看似分属网络、运行时、强化学习与 Agent 工具链，但如果各自独立堆叠组件，SPACE 会迅速演变成多层代理拼接的复杂系统。基于 SPACE 已经成型且投产的三个核心骨架，四项能力可以高度收敛在同一架构主轴上：</span></div><div class="line"><span class="ln">L11</span><span>1. 控制面 / 数据面职责分离骨架（已由 <code>NativeFileAccessApi</code> 确立）：<code>space-api-svc</code> 专注认证、租户/联邦主体隔离、幂等与策略签发；<code>space-data-plane-svc</code> 承担高吞吐/大载荷/流式/MCP 边端流量，并通过 Ed25519 <code>SpaceApiRouteToken</code> 直连 Worker 节点。</span></div><div class="line"><span class="ln">L12</span><span>2. 节点运行时与主机认证通道骨架：<code>node-api</code> → <code>sbx-mgr</code> → <code>spaced-host</code> → Firecracker <code>vsock</code> → <code>spaced-guest</code>（以及 <code>RuntimeControl</code> 对 in-process library runtimes 的预留）。</span></div><div class="line"><span class="ln">L13</span><span>3. 底层内核数据面加速底座：用 <code>aya</code> eBPF 消除每沙箱 <code>nft</code> 子进程开销与重型 per-sandbox sidecar 瓶颈，同时为 RL 高密度并发（突破单节点 300 slot）与 Agent 统一出口治理 提供内核级基础设施。</span></div></div></details></section><section id="s2"><span class="num">02 / 09</span><span class="pill p0">P0</span><h2>把路由、调用授权和重试分开</h2><p><strong>对应 L11、157–166、228、308–309、353–355。</strong> 这是四章共同的设计缺口。Native 文件请求可先按请求头预授权，Prepare 仍会执行鉴权，小请求可能只用一次 RPC。文件写入的指纹绑定也无法证明浏览器点击或外部 POST 已完成。</p>
+<p>SPACE 的 <code>SpaceApiRouteToken</code> 现有用途是 <code>SpaceApiBridge</code> 和 <code>ServicePortIngress</code>，绑定单个沙箱的节点、路由代次、执行代次、激活尝试和适用时的 Pod UID。Ed25519 默认签发有效期 120 秒。原文中一个跨环境、长寿命的批次令牌和无沙箱的插件调用都需要新契约。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>应校验的授权范围</th>
+<th>断线、重试或撤销时的动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>工具调用</td>
+<td>有效主体、工作区、沙箱执行、工具名、调用 ID 与请求指纹</td>
+<td>先查原调用。同键异参冲突，已发出但无回执时只对账，不重发</td>
+</tr>
+<tr>
+<td>RL Step</td>
+<td>批次代表可访问的环境集合。各子流分别绑定执行身份、租约、episode、序号与期限</td>
+<td>复用外层连接，子流独立续期、撤销和背压。旧代拒绝，重复序号只返回可核实的原结果</td>
+</tr>
+<tr>
+<td>WASI</td>
+<td>独立用途和受众，绑定组织、有效主体、插件摘要、调用 ID、Worker、策略版本和预算</td>
+<td>Worker 校验授权，凭证服务核对仍有效的调用。访问关联 VM 还需单独的沙箱授权</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>验收例</strong>　一个训练批次含 A 和 B。A 回滚后，旧连接中迟到的 A 第 42 步必须被拒绝，B 的流不受影响。A 重新授权后从新代的已知位置继续，不能靠延长原令牌寿命解决。</p>
+<details class="sources"><summary>本地源码与文档　·　4 处</summary><code>proto/node/api/v1/native_file_access.proto:6–26</code><code>crates/l20_domain/api/route/src/capability.rs:15–18,86–116</code><code>crates/l20_domain/api/route/src/ed25519.rs:49–53,197–213</code><code>crates/l20_domain/sandbox/model/src/sandbox.rs:388–403</code></details>
+<details><summary>对照原稿节选　·　7 行</summary><div class="excerpt"><div class="line"><span class="ln">L157</span><span>DP-&gt;&gt;API: AuthorizeAndPreparePluginInvoke (headers + plugin_ref + fingerprint)</span></div><div class="line"><span class="ln">L159</span><span>API--&gt;&gt;DP: PluginRouteGrant (worker_endpoint, plugin_digest, env_ref, policy_ref, Ed25519 route_token)</span></div><div class="line"><span class="ln">L165</span><span>Worker-&gt;&gt;CredMgr: ResolveNetworkCredentials (plugin_invocation_id + policy_ref)</span></div><div class="line"><span class="ln">L228</span><span>- 在 <code>credmgr</code> 扩展一个与 <code>ResolveNetworkCredentials</code> 平行的 RPC（如 <code>ResolvePluginNetworkCredentials</code>），以 <code>(node_id, k8s_node_uid, plugin_id, org_id, effective_network_policy_ref)</code> 替代 VM 的 <code>(sandbox_id, execution_generation)</code>，100% 复用 <code>AwsSecretsManagerResolver</code> 的 per-org STS Session Policy（<code>space-org-id=&lt;org_id&gt;</code>）、TOCTOU 双读校验与 <code>Zeroizing&lt;Vec&lt;u8&gt;&gt;</code> 内存零化。</span></div><div class="line"><span class="ln">L308</span><span>1. Episode 级长会话复用：在 Episode 创建（或 Batch 分配）时，只向 <code>API</code> 申请一次长寿命 <code>DataPlane</code> 路由令牌（支持单条 WebSocket / HTTP/2 gRPC 双向流多路复用一个 Rollout Batch 下的多个 <code>sandbox_id</code>，并提高或单独配置 RL 租户的 <code>max_attached_streams_per_org</code>，打破 5,000 上限）。</span></div><div class="line"><span class="ln">L353</span><span>- <code>Data Plane</code> 收到 <code>POST /v1/sandboxes/{id}/tools:browser</code>（或 <code>/mcp</code>）→ 先做大包体前鉴权（<code>AuthorizeToolCall</code>，跑一遍 <code>api</code> 原生 <code>require_native_auth</code> + <code>owner_scope</code> 中间件，确保未授权请求在读 body 前秒拒）→ 计算规范 <code>request_fingerprint</code> → 调 <code>PrepareToolCall</code>：</span></div><div class="line"><span class="ln">L354</span><span>- <code>API</code> 在一次 RPC 内完成：鉴权 + <code>public_idempotency_records</code> 绑定/回放命中检查 + 隐式唤醒沙箱（<code>ExecutionActivityKind::Command</code>）+ 签发指向目标 Worker <code>node-api</code> 的 Ed25519 <code>SpaceApiRouteToken</code>。</span></div></div></details></section><section id="s3"><span class="num">03 / 09</span><span class="pill p0">P0</span><h2>更正网络方案中的三个等价性假设</h2><p><strong>对应 L80–102、112–122、421。</strong> 建议将第 1 章改名为“分阶段验证 eBPF 与现有出口策略的等价性”。</p>
+<p><strong>转发到监听 socket 仍需要可达的路由。</strong> CubeVS 在 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeNet/src/mvmtap.bpf.c#L953-L964">L7 分支设置 mark</a>，部署脚本仍安装 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeEgress/scripts/cube-egress-iptables-init.sh#L135-L165">TPROXY 规则</a> 和 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeEgress/scripts/cube-egress-iptables-init.sh#L192-L222">策略路由及本地路由</a>。Linux 的 <a href="https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/bpf.h#L4293-L4319">TC helper 契约</a> 要求相应路由，<a href="https://github.com/torvalds/linux/blob/v6.12/net/core/filter.c#L7037-L7048">实现</a> 会拒绝网络命名空间不同的设备与 socket。因此 L89 不能推导出可直接移除路由，L100 在保留现有 netns 时也不能直接指向宿主 netns 的监听 socket。可以单独研究由各 netns 创建监听 socket，再交给共享进程持有 FD。该方案仍需证明上游拨号、回包、凭证与进程故障的隔离。</p>
+<p><strong>共享网关首先需要解决流量归属。</strong> <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeEgress/lua/access_phase.lua#L470-L491">CubeEgress 按来源 IP 查策略</a>。SPACE 在不同 netns 内复用 <code>169.254.0.21</code>，<a href="https://github.com/torvalds/linux/blob/v6.12/net/core/dev.c#L813-L833">ifindex 的查找也受 netns 约束</a>。共享 map 不能只用 ifindex 或原始五元组。建议由节点维护网络命名空间与设备到 slot、租约代次、执行身份的可信绑定，回收前隔离旧连接和缓存。要求两个同地址环境同时连接同一目标时仍能独立换策略，slot 重用后旧流不能读取新租户的 CA、凭证、DNS 缓存或计量。</p>
+<p><strong>两者的策略优先级不同。</strong> <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/network-policy.md#L55-L65">Cube 的全局放行优先，沙箱 allow 也先于 deny</a>。SPACE V1 按平台硬拒绝、显式拒绝、显式允许、DNS 证据与默认动作裁决。尤其 L86、224 把两层规则合并了。域模型中的硬拒绝列表只覆盖 10.0.0.0/8 中的部分网段，链路本地例外仅指 Guest 自身。完整 RFC1918 还由打包的 nft 规则对来自 TAP 的新流执行。WASI 的宿主 HTTP 不经过该 TAP，仅调用 <code>egress_decision_for_socket</code> 无法复现全部限制。应为 VM 和宿主分别列出有效策略，用同一组地址与域名重叠案例验证。</p>
+<p><strong>本地已有起点。</strong> 未提交的 <code>SPACE_KIND_EBPF</code> 实验只为未分片 IPv4 TCP/UDP 标记透明 socket 候选，nft 仍处理 divert、TPROXY 和防转发，策略路由仍在。将其列为对照组，先测试新旧后端的启动、恢复、原始目的地址、服务端口回包、分片、策略撤销和故障时默认拒绝。验收必须包含实际通信，不能只检查 link 或 map 存在。</p>
+<p>另有两处需改为待验证的实现草案。L84 修改帧内 MAC 后还需核对内核已记录的包类型，<a href="https://github.com/torvalds/linux/blob/v6.12/net/ipv4/ip_input.c#L437-L449">IPv4 会检查该字段</a>。L87 的 <a href="https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/bpf.h#L2253-L2267">BPF_F_INGRESS</a> 选择目标设备的接收路径，不能直接解释为发回 Guest。L91 的撤销验收应观察存量连接实际停止转发。</p>
+<details class="sources"><summary>本地源码与文档　·　5 处</summary><code>scripts/netgtw/ebpf/README.md:3–41</code><code>crates/l40_api/node/mgr/server/src/net.rs:618–646</code><code>crates/l20_domain/net/common/src/lib.rs:125–176,448–502</code><code>docker/space/nftables/sandbox-pre-tproxy-guardrails.json:62–96</code><code>crates/l20_domain/net/common/src/guest_link.rs:22–23</code></details>
+<details><summary>对照原稿节选　·　9 行</summary><div class="excerpt"><div class="line"><span class="ln">L80</span><span>&gt; eBPF Verifier 的指令上限、无动态堆分配与非对称密码学约束决定了 L7 TLS MITM、HTTP/2 帧解析与凭证注入不可能也不应该写进内核。正确的重构是 用 eBPF 彻底替代 nftables + TPROXY 策略路由 + 数据面转发/L4 放行/计量，让 <code>net-gateway</code> 瘦身为纯 L7 引擎（甚至进一步收敛为节点级共享服务）。</span></div><div class="line"><span class="ln">L84</span><span>L2 Ingress 隔离与快照恢复 MAC 兼容 (<code>netdev sandbox_l2</code>)　·　<code>firewall.rs</code>　·　<code>tcx</code> / TC ingress 挂载在 <code>tap0</code>（或 XDP generic/driver）：检查 <code>eth_proto == 0x8100/0x88a8</code> 直接 <code>TC_ACT_SHOT</code> 并累加 Per-CPU <code>Array</code> 计数器；对 IPv4/ARP (<code>0x0800</code>/<code>0x0806</code>) 若 <code>eth.h_dest != tap0_mac</code>，直接用 <code>bpf_skb_store_bytes</code> 将目标 MAC 重写为当前 <code>tap0</code> MAC（等价替代 <code>meta pkttype set host</code>，确保快照恢复到新 slot 后在 ARP 刷新前立即通联）　·　无需用户态参与；直接取代 <code>nft -n</code> 校验和计数器解析</span></div><div class="line"><span class="ln">L86</span><span>平台硬拒绝护栏与静态 CIDR 封禁 (<code>PLATFORM_EGRESS_HARD_DENY_CIDRS</code>, IMDS/RFC1918)　·　<code>net/common/src/lib.rs</code>, <code>sandbox-pre-tproxy-guardrails.json</code>　·　<code>LPM_TRIE</code> BPF Map：预装载 <code>169.254.169.254/32</code>、<code>169.254.0.0/16</code>（排除 <code>169.254.0.21/32</code> 与网关 <code>169.254.0.22/32</code>）、<code>10.11.0.0/16</code>、<code>10.12.0.0/16</code>、<code>127.0.0.0/8</code>、RFC1918 等前缀；O(1) 最长前缀匹配拒绝　·　规则表由 <code>node-mgr</code> 统一写入只读共享 LPM Map，所有沙箱零拷贝复用</span></div><div class="line"><span class="ln">L87</span><span>QUIC (UDP/443) 主动拒绝回退 TCP/TLS　·　<code>sandbox-pre-tproxy-guardrails.json</code>　·　TC ingress on <code>tap0</code>：命中新流 <code>UDP dport 443</code> 时，在 eBPF 中直接构造 ICMPv4 Type 3 Code 3 (Port Unreachable) 报文（截取原 IP 头 + 8 字节 UDP 头，<code>bpf_skb_change_tail</code> + 重算 IP/ICMP checksum + 翻转 MAC/IP）并调用 <code>bpf_redirect(tap0_ifindex, BPF_F_INGRESS)</code>（发回给 guest）！　·　细节注意：若不想在早期版本手写 ICMP 报文构造，也可将 UDP/443 <code>bpf_sk_assign</code> 给用户态轻量 responder 立即返回 ICMP Port Unreachable，但内核内合成延迟更低且完全消除用户态上下文切换</span></div><div class="line"><span class="ln">L89</span><span>透明代理流量劫持 (<code>ip proxy/prerouting</code>, <code>divert</code>, <code>fwmark 1 table 100</code>)　·　<code>firewall.rs</code>, <code>transparent/proxy/socket</code>　·　TC ingress on <code>tap0</code> 使用 <code>bpf_sk_lookup_tcp</code> / <code>bpf_sk_lookup_udp</code> + <code>bpf_sk_assign</code>（Linux &gt;= 5.7）：① 先查找是否命中已建立连接（自动覆盖 <code>ServicePortIngress</code> 从 <code>169.254.0.22</code> 拨号 <code>169.254.0.21</code> 的回包，自然替代 <code>skip-tproxy-local-service-replies</code> 规则！）；② 新流直接 <code>bpf_sk_assign</code> 到存储在 <code>SOCKMAP</code>/<code>SOCKHASH</code> 中的 <code>net-gateway</code> 监听 socket（<code>SO_REUSEPORT</code> / <code>IP_TRANSPARENT</code>），直接跳过路由表 100、<code>fwmark 1</code> 和 <code>divert</code> 链！　·　<code>net-gateway</code> 启动（或由 supervisor 预绑定 FD）后，将 TCP/UDP 监听 socket 注册入 <code>SOCKHASH</code>；保留 <code>TcpStream::local_addr()</code> / <code>IP_RECVORIGDSTADDR</code> 获取原始目的地址的能力</span></div><div class="line"><span class="ln">L91</span><span>L4 流量直通快路径 &amp; 实时流量吊销　·　<code>egress/tracker.rs</code>, <code>tcp_proxy</code>　·　L4 Bypass + <code>sock_ops</code> / <code>sk_msg</code>：对于 <code>tls_interception == Off</code> 且命中静态 IP/CIDR 允许（或已完成 SNI+DNS 校验的透传 TLS/豁免流），可将上下游两个 TCP socket 写入 <code>SOCKHASH</code> 通过 <code>bpf_msg_redirect_hash</code> 在内核零拷贝直通（免去 Tokio <code>copy_bidirectional</code> 双倍内存拷贝！）；策略变更时，用户态删除 <code>SOCKHASH</code> 条目并标记 <code>policy_gen</code>，内核下个包立断　·　必须留在用户态：① <code>ReservedDnsCore</code>（<code>reserved/dns</code> Hickory DoT + CNAME 清洗 + <code>DnsAllowCache</code>）；② TLS <code>ClientHello</code> SNI/ALPN 窥探（<code>tls_sni.rs</code>）；③ 3 层 PKI TLS MITM（<code>rustls</code> + <code>aws_lc_rs</code>）；④ HTTP/1.1 &amp; H2 <code>SanitizedRequest</code> 头部清洗与 <code>credmgr</code> 凭证注入</span></div><div class="line"><span class="ln">L98</span><span>- Phase 1（风险最低，立竿见影）：保留每沙箱 <code>net-gateway</code> sidecar，用 <code>aya</code> TC 程序全面替换 <code>sns-&lt;slot&gt;</code> 内的 4 组 nftables（<code>sandbox_l2</code>、<code>space_firewall_rules</code>、<code>sandbox</code>、<code>proxy</code>）与策略路由。<code>node-mgr</code> 在 <code>slot_pool</code> 预创建 slot 时直接挂载同一份已加载/pinned 的 BPF 程序（仅更新 per-ifindex config map），将 128 命名空间的启动巡检从秒级 <code>nft</code> 子进程并发降为亚毫秒级 BPF link/map 校验，同时彻底根除 <code>nft</code> 版本差异与 JSON AST 校验代码。</span></div><div class="line"><span class="ln">L100</span><span>- 将 <code>tap0</code> 置于共享/轻量路由域或通过 <code>bpf_sk_assign</code> + <code>SO_MARK</code> / <code>sk_storage</code> / <code>bpf_setsockopt</code>（或 <code>PROXY</code> 元数据 BPF map key = <code>(src_ip_rewritten_per_slot, src_port, dst_ip, dst_port)</code>）将所有沙箱的 L7 拦截流量定向到节点级多核共享 <code>net-gateway</code> 池（例如每台宿主机 1 个按核分片的 <code>space-netgtw-node-svc</code>），每个沙箱的隔离边界从“独立 OS 进程”转为“内核 <code>tap0</code> ifindex + per-slot <code>NetworkPolicyV1</code> + 独立内存 <code>GatewayAuthority</code> CA 上下文”。</span></div><div class="line"><span class="ln">L224</span><span>2. 反 DNS Rebinding 与硬护栏校验：宿主调用 <code>NetworkPolicyV1::allows_dns_query()</code> 解析域名 → 遍历所有返回的 IP 调用 <code>egress_decision_for_socket()</code>（强制应用 <code>PLATFORM_EGRESS_HARD_DENY_CIDRS</code>，封杀 IMDS/内网/回环/SPACE 网段）→ 将 TCP connect 钉死在该已校验的 <code>SocketAddr</code>，同时将 rustls SNI/证书验证钉死在已授权的 <code>DomainName</code> 上。</span></div></div></details></section><section id="s4"><span class="num">04 / 09</span><span class="pill p0">P0</span><h2>先定义批量分支和回滚，再选页加载方案</h2><p><strong>对应 L241–242、249、294–304、312–319。</strong> 这里最值得引入的是 CubeSandbox 的用户语义。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>CubeSandbox 的行为</th>
+<th>建议 SPACE 明确的契约</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clone(n)</code></td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/sdk/python/cubesandbox/sandbox.py#L1366-L1394">Python SDK</a> 在部分失败时尝试销毁成功副本，再抛错。清理是尽力而为</td>
+<td>有全组成功需求时作为上层编排，另行报告未清理的资源，避免宣称原子性</td>
+</tr>
+<tr>
+<td><code>fork(count)</code></td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeMaster/pkg/service/httpservice/cube/fork.go#L313-L358">CubeMaster</a> 采集一次，<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeMaster/pkg/service/httpservice/cube/fork.go#L68-L110">按下标返回每个分支的结果</a>，异步回收临时快照。<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeMaster/pkg/service/httpservice/cube/fork.go#L32-L38">该版本</a> 每请求最多同时派生 8 个</td>
+<td>RL 首选部分成功。持久记录父操作与每个目标的稳定 ID，并按节点余量控制并发。不要照搬并发数</td>
+</tr>
+<tr>
+<td><code>rollback(snapshot)</code></td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/snapshot-rollback-clone.md#L249-L268">保留 ID，仅支持完整快照回滚</a>。<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/Cubelet/services/cubebox/rollback.go#L290-L334">Cubelet</a> 主动更新网络代次、持久化磁盘信息，并允许延迟清旧卷</td>
+<td>保留逻辑沙箱 ID，隔离新旧执行。新身份、路由、网络策略、Guest 和 Runner 均就绪后才接受下一步</td>
+</tr>
+<tr>
+<td>跨节点恢复</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/cross-node-snapshot/requirements.md#L46-L59">本地可用与远程就绪分开</a>，还要核对机器兼容性</td>
+<td>首版只承诺同节点恢复，节点丢失明确报告环境丢失。将来导出后再凭完整性和兼容性证据允许跨节点</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>SPACE 起点。</strong> 对 <code>count=1</code> 和磁盘派生的诊断成立，需注明这是 ECW 的 <code>/sandboxes/{sandboxID}/fork</code>。Direct 的已知缺口是把持久化 fork 磁盘恢复为新沙箱。<code>CloneFromDonor</code> 面向池内已暂停的 donor，执行了调用方和所有者校验、加锁、重新捕获与发布补偿。权限检查在 RPC 边界。<code>CloneTree::copy</code> 负责文件操作，底层 reflink 允许退到稀疏复制。<code>restore_instance_snapshot</code> 只接受内部前缀并要求运行时已停止，负责磁盘恢复。以上函数均不足以单独提供面向用户的完整回滚。</p>
+<p><strong>建议在原文加入一个失败案例。</strong> 申请四个分支，三个成功，一个未获准入，结果返回前控制器重启。重试相同幂等键时，按原操作恢复四项结果，已成功的三个 ID 不变。只对明确未执行的那一项重新申请，结果不明的先查节点。父快照在所有创建尝试和依赖释放前不能删除。用户要全组放弃时，单独跟踪各子项清理状态。</p>
+<p><strong>一致性边界。</strong> 一次捕获应绑定同一时点的磁盘、内存、vmstate、执行环境及来源代次。让父 VM 恢复运行前，固定供子实例读取的不可变版本，包括数据和所有权。Guest 冻结与宿主写回作用于不同缓存层。临时性可以放宽断电后的持久性，仍需证明正常运行中恢复的数据一致。在此之前保留宿主同步和发布屏障。初期仅接收可安全克隆的模板，重新建立外部连接、凭证与随机状态。浏览器登录态、未决动作、共享可写卷及外部副作用必须有明确的继承或拒绝策略。</p>
+<details class="sources"><summary>本地源码与文档　·　9 处</summary><code>crates/l40_api/api/src/routes/e2b/router.rs:268–272</code><code>crates/l40_api/public/operation/engine/src/fork_operations.rs:185–194</code><code>crates/l40_api/api/src/fork_operation_executor.rs:625–665</code><code>crates/l40_api/sbx/mgr/server/src/service/grpc_pool_wait_clone.rs:730–856,911–961</code><code>crates/l40_api/node/mgr/server/src/clone_tree.rs:125–160,194–199</code><code>crates/l10_foundation/reflink/src/lib.rs:150–178</code><code>crates/l40_api/node/mgr/server/src/service/snapshots.rs:1326–1391</code><code>crates/l40_api/node/mgr/server/src/service/control.rs:69–81</code><code>docs/native-template-runtime.md:186–193</code></details>
+<h3>P1　把 UFFD 从必选组件改成对照实验</h3>
+<p>SPACE 的客户端已经请求 <code>Diff</code>，恢复时开启脏页跟踪，内存后端为 <code>File</code>。普通恢复路径可把内存文件绑定进 jail。<a href="https://github.com/firecracker-microvm/firecracker/blob/main/docs/snapshotting/snapshot-support.md">Firecracker 文件恢复</a> 已使用 <code>MAP_PRIVATE</code> 按需加载并写时复制。增量文件通常依赖有序基线，不能把任意一层当成可单独恢复的完整内存。Cube 的<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/blog/posts/2026-06-25-cubesandbox-snapshot-clone-rollback-deep-dive.md#L154-L178">快照实现分析</a> 也区分了文件页与写后的私有页。</p>
+<p>建议用相同模板和工作集比较三组。A 保留现有每分支文件和 File 恢复。B 在运行时允许且能隔离后续增量写回时，让多个实例只读映射同一不可变基线，另存各自变更。C 才引入 UFFD。reflink 的共享磁盘块不能证明共享驻留页，<a href="https://docs.kernel.org/admin-guide/mm/userfaultfd.html">UFFDIO_COPY</a> 也只承诺复制内容。记录 PSS、节点总内存增量、首轮缺页、首个可用 Step、持续写入后的峰值与页服务失效结果。若 B 已达目标，只在稀疏远端读取等明确需求下继续 C。</p>
+<details class="sources"><summary>本地源码与文档　·　3 处</summary><code>crates/l10_foundation/firecracker/api/src/lib.rs:85–91,511–532</code><code>crates/l40_api/node/mgr/server/src/service/snapshots.rs:830–893</code><code>clock_realtime</code></details>
+<details><summary>对照原稿节选　·　8 行</summary><div class="excerpt"><div class="line"><span class="ln">L241</span><span>1. 公共 Fork 机制　·　<code>ForkCount</code> 硬限制 <code>count == 1</code>；<code>ForkSandboxOperationExecutor</code> 仅支持 <code>Disk</code>（丢弃 RAM/进程态），经 <code>btrfs send</code> 上传 S3 → 建新 K8s Pod → 从 S3 拉取 → 冷启 VM；Direct 模式直接返回 <code>Unsupported</code>　·　每次分支耗时数秒至数十秒，无法做进程态/内存态 MCTS 树搜索，且 S3 I/O 带宽瞬间打满</span></div><div class="line"><span class="ln">L242</span><span>2. 本地回滚与快照锁　·　<code>Rollback</code> 虽支持 Full 快照，但：① <code>rollback_btrfs_snapshot</code> 会线性删除所有时间戳晚于目标的快照（破坏树状分支）；② 快照前调用 <code>sync --file-system</code>（<code>control.rs:72</code>）触发全局 btrfs 事务提交，高并发下可能阻塞数十秒；③ Firecracker 加载内存快照硬编码 <code>backend_type: &quot;File&quot;</code>（<code>firecracker/api/src/lib.rs</code>），无 UFFD 按需分页　·　无法保留多条探索分支；高并发快照造成整机 btrfs 卡顿；每次回滚重起 VM 且缺页/文件拷贝代价高</span></div><div class="line"><span class="ln">L249</span><span>令人欣喜的是，SPACE 底层其实已经写好了大半关键能力——特别是 <code>CloneFromDonor</code> / <code>CloneTree</code>（节点内零拷贝 <code>btrfs::snapshot</code> + <code>FICLONE</code> 克隆 <code>vmstate</code>+<code>memory</code>）与不裁剪兄弟节点的 <code>restore_instance_snapshot</code>。改造应聚焦于以下五层：</span></div><div class="line"><span class="ln">L296</span><span>- 将 <code>CloneTree::copy</code> 的权限从 <code>ALLOW_SANDBOX_ADMIN_OR_TMPLMGR</code> 泛化为支持任意拥有者、任意 <code>CheckpointNode</code>（<code>checkpoint_id -&gt; parent_checkpoint_id</code> DAG 结构）的同节点 1→N 批量分支（单次暂停源 VM → 1 次内存 Diff 快照 + N 次 <code>btrfs::snapshot</code> + N 次并发恢复），绕开 S3 上传与冷启动。</span></div><div class="line"><span class="ln">L297</span><span>- 非破坏性回滚：基于已有的 <code>restore_instance_snapshot</code>（不按时间戳删除其他快照），新增 <code>RewindToCheckpoint(sandbox_id, checkpoint_id)</code>，允许 MCTS/GRPO 在同一父节点下反复回退和探索不同子树，仅在 Episode 结束或超出分支数配额时按引用计数 GC。</span></div><div class="line"><span class="ln">L299</span><span>- 对 Ephemeral RL Checkpoint（无需抗宿主机断电持久化的临时树节点），用 Guest 内 <code>FIFREEZE</code>/<code>FITHAW</code>（或仅 <code>fsync</code> 脏工作区文件）替代宿主侧的 <code>sync --file-system</code> 全局 btrfs 事务刷盘；并在 <code>CloneTree</code> 的临时 <code>reflink</code> 路径跳过逐文件 <code>output.sync_all()</code>（仅在显式导出持久化快照时 fsync）。</span></div><div class="line"><span class="ln">L303</span><span>- 收益：① 100 个从同一 Base/父 Checkpoint 分支出的 RL 环境共享全部未修改内存页（RAM 消耗降低 5×–10×）；② 回滚/分支无需拷贝或 <code>FICLONE</code> 几 GiB 的 <code>memory</code> 文件，VM 恢复延迟可压至 &lt; 15–30ms；③ 每次 <code>Diff</code> 快照只需读取脏页位图导出几 MiB 差异页，天然适配多步树搜索！</span></div><div class="line"><span class="ln">L312</span><span>- 可选确定性时钟与熵源：<code>FcApiClient::load_snapshot</code> 当前硬编码 <code>clock_realtime: true</code> 且恢复后立即发送 <code>NotifyResume(host_time)</code> 同步墙钟。对需要严格可复现的 RL 任务，增加 <code>deterministic_clock: bool</code> 选项（恢复时保持快照虚拟时间基线或由训练器显式步进），并允许注入固定 <code>seed</code> 环境变量/virtio-rng 策略。</span></div></div></details></section><section id="s5"><span class="num">05 / 09</span><span class="pill p0">P0</span><h2>Direct 试点要先补足放置和回收条件</h2><p><strong>对应 L286–292、316–319、423。</strong> 把专用节点池列为部署目标。当前 <code>node_group_placement</code> 按 Kubernetes feature 编译。Direct 文档另列出指定 node pool、持久化 fork 恢复、退出时的代次校验与失败重试、节点排空、环境绑定和网络槽余量等缺口。单独设置 <code>rl-direct</code> 不能证明隔离或容量约束已生效。</p>
+<p>采用 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/kubernetes/architecture.md#L185-L208">Cube 按节点部署</a> 的对照思路。业务层统一拥有放置、批量准入、租约、重试、代次、回收。适配器报告能力并负责节点上的具体动作。Direct 可在隔离的试验节点先验证本地执行。涉及两个后端的新动作都要列明支持情况，不支持时在可判定的最早阶段明确拒绝，不能悄悄改用远端或普通持久化路径。</p>
+<p><code>lease_ttl</code> 到期只能触发回收意图。先停止续期和新工作，再校验持久化的执行身份，按代次停止对应实例，确认运行时静止及引用释放后才回收磁盘和槽。迟到的旧回收任务不得影响重新分配的实例。网络分区、控制器重启、训练器消失和节点永久丢失需分别定义处理结果。允许丢弃本地数据时，仍要保留最小的控制面所有权、配额和回收记录。</p>
+<details class="sources"><summary>本地源码与文档　·　4 处</summary><code>crates/l40_api/substrate/placement/src/lib.rs:1–10</code><code>crates/l40_api/substrate/direct/src/lib.rs:97–115</code><code>crates/l40_api/api/src/controllers/substrate/AGENTS.md:27–66</code><code>crates/l40_api/node/mgr/server/README.md:1–20</code></details>
+<details><summary>对照原稿节选　·　7 行</summary><div class="excerpt"><div class="line"><span class="ln">L287</span><span>- 决策：RL Rollout 节点不走 K8s 1-Sandbox-1-Pod，而是利用 SPACE 原生的 Direct Substrate（<code>crates/l40_api/substrate/direct</code>），配合 <code>NodeGroup</code> 隔离出专用 <code>rl-direct</code> 节点池。</span></div><div class="line"><span class="ln">L288</span><span>- 补齐 Direct 能力：在 Direct Substrate 中开放批量本地创建（<code>CreateBatch</code>）、节点级 <code>BaseSnapshot</code> 预热与按剩余槽位/内存压力评分的轻量放置（无需 etcd/kube-scheduler）。</span></div><div class="line"><span class="ln">L290</span><span>- 结合第 1 节的 eBPF (<code>aya</code>)（取消每沙箱 <code>nft</code> 校验与独立 <code>net-gateway</code> 进程），将单节点 <code>DEFAULT_MAX_SLOTS</code> 提升至 <code>1,000–2,048</code>（协议上限已支持 <code>16,383</code> 个 IPv4 slot）。</span></div><div class="line"><span class="ln">L292</span><span>- 在 <code>cgroup.rs</code> 支持分数 CPU 配额（如 <code>cpu.max = &quot;25000 100000&quot;</code> = 0.25 vCPU + <code>cpu.weight</code> 突发共享），并增加 <code>ephemeral_rl</code> 内存准入模式（仅统计脏页 RSS + PSI 内存压力 <code>crates/l10_foundation/cgroup/v2/src/pressure.rs</code>，而非按全额 <code>memory.max</code> 悲观预留，实现真正的只读底页超卖）。</span></div><div class="line"><span class="ln">L317</span><span>- 新增 <code>SandboxPersistenceMode::Ephemeral</code>（专为 RL 设）：</span></div><div class="line"><span class="ln">L318</span><span>- 禁用自动 S3 Suspend 备份（<code>auto_lifecycle</code> 仅保留 <code>delete@ttl</code> 硬超时，绕过 <code>volmgr</code> 上传与 <code>snapshot_retention_sweeper</code>）。</span></div><div class="line"><span class="ln">L319</span><span>- 节点本地 <code>sbx-mgr</code> 持有轻量化租约（<code>lease_ttl</code>，支持批量心跳续租），训练器崩溃后由节点端 <code>auto_lifecycle</code> 自动释放全量 btrfs subvolume、UFFD 脏页与 slot，不留下孤儿 S3 对象。</span></div></div></details></section><section id="s6"><span class="num">06 / 09</span><span class="pill p0">P0</span><h2>迁移 Agent 时保留动作回执与单一写入方</h2><p><strong>对应 L333–340、353–355、377–399、405–409、420。</strong> 支持保留 <code>root/spaced</code>、<code>agentui</code>、<code>agentbrowser</code>、<code>user</code> 四类身份，先让 <code>spaced</code> 作为薄代理。不必同时合并两个桌面进程、替换外部 API、引入 S3 和切换权限模型。</p>
+<p><strong>反例</strong>　浏览器已提交表单，回执到达前数据面重启，用户用同一调用 ID 重试。Guest 互斥锁可以让两个点击先后发生，无法证明第二个点击多余。恢复更早的快照还可能让 Guest 回执和 <code>boot_id</code> 一并回到过去。</p>
+<p>当前 Gateway 在发送动作前先持久化 pending，结果不明时按原服务、启动身份和动作 ID 追认。建议把这个责任放进共享的调用记录，保留 <code>OUTCOME_UNKNOWN</code>、同键异参拒绝、取消确认和脱敏回放。用稳定的逻辑调用 ID 做跨重试去重，另存本次派发的执行代次、启动身份与动作 ID。换代不应自动产生一次新的点击。Guest 端负责互斥和回执，控制面负责跨进程恢复。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>迁移点</th>
+<th>最小可行改动</th>
+<th>回退或异常行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>桌面传输</td>
+<td>先加只读截图 RPC 和分块上限，按连接协商操作。桌面能力依赖可信模板和实际服务，不能让所有 Linux Guest 默认宣告</td>
+<td>新 Host 遇旧 Guest 或无桌面模板，明确拒绝新能力。覆盖旧 Host 与新模板、休眠快照恢复。已发出的写操作不经旧渠道重试</td>
+</tr>
+<tr>
+<td>动作与工作区</td>
+<td>每个工作区只选一个写入方，按原工作区保留 session、角色、调用及制品归属</td>
+<td>新旧入口分流。切换前停止接单，处理 pending，迁移或保留可读取的旧状态。新入口回滚时也要能识别新回执</td>
+</tr>
+<tr>
+<td>出口与制品</td>
+<td>第一版保留浏览器代理、策略版本与 Guest UID 规则。对象存储处理字节，记录主体、摘要、有效期与回收状态</td>
+<td>解绑控制端口不改变浏览器出网。主机 TAP 看不到 Guest 本地回环。上传中断、越权读取、过期清理各自验收</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>平台自有工具作为薄适配层，保留 Origin 校验和主体约束。第三方 MCP 服务放在受限沙箱</td>
+<td><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/mcp-gateway.md#L21-L38">Cube 的预览方案</a> 可作边界参考，模板内 root 启动方式不宜直接移植</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>PrepareSuspend</code> 清理桥接客户端和刷新文件系统，<a href="https://github.com/firecracker-microvm/firecracker/blob/main/docs/snapshotting/snapshot-support.md#vsock-device-reset">Firecracker 恢复时既有 vsock 连接会断开</a>。应把“无缝衔接”改成“重连、重新协商、核对回执，再恢复接单”。<code>l30_storage/storage/vend/store</code> 只查询组织的存储凭证身份，制品上传和删除仍需对象存储实现。</p>
+<details class="sources"><summary>本地源码与文档　·　7 处</summary><code>agent-execution/README.md:93–101,112–117,145–164</code><code>agent-execution/crates/gateway/src/tools/ui.rs:44–82,121–181</code><code>agent-execution/docker/agent-sandbox-dev/guest/agent-sandbox.nft:1–18</code><code>crates/l40_api/spaced/host/server/src/guest_connection.rs:119–209</code><code>crates/l40_api/spaced/host/server/src/meta.rs:176–232</code><code>crates/l40_api/spaced/guest/server/src/platform/unix/meta.rs:147–154</code><code>crates/l30_storage/storage/vend/store/src/lib.rs:1–34</code></details>
+<details><summary>对照原稿节选　·　8 行</summary><div class="excerpt"><div class="line"><span class="ln">L333</span><span>3　·　单进程 SQLite + 重复 Workspace 状态机（<code>gateway/migrations/</code>, <code>workspace.rs</code> 752 行）　·　单连接 SQLite + 文件锁无法水平扩展；每次工具调用都要发一次 <code>GET /v1/sandboxes/{id}</code>；重复实现了创建、唤醒、轮询、回滚、冲突重试状态机　·　<code>Unified</code> 拓扑下 Sandbox 即 Workspace；生命周期/隐式唤醒/内联创建直接复用 <code>SandboxController</code> + <code>IngressActivationApi</code>；仅在需要 <code>session_id -&gt; sandbox_id</code> 稳定映射或 <code>IsolatedByTool</code> 双沙箱关联时在 Postgres <code>l30_storage</code> 增设轻量关联表</span></div><div class="line"><span class="ln">L335</span><span>5　·　内存 <code>ui</code> 互斥锁（<code>workspace.rs:138-143</code>, <code>tools/ui.rs</code>）　·　<code>Mutex&lt;GuestWorkspace&gt;</code> 仅在单进程有效，多副本 HA 下两台网关会并发打架破坏同一桌面/浏览器状态　·　将单飞串行权下沉到 Guest 侧共享锁（<code>browserd</code> + <code>computerd</code> 共享同一把 Guest 内单飞 UI 锁及 <code>boot_id + action_id</code> 回执缓存，外加可选 Postgres <code>pending_ui_actions</code> 仅用于跨崩溃对账），天然支持任意数量无状态 Data Plane 副本！</span></div><div class="line"><span class="ln">L337</span><span>7　·　浏览器出口策略双份评估与每次调用前轮询推送（<code>transport.rs:144-196</code>, <code>egress_proxy.rs</code>）　·　每次 <code>run_browser</code>/<code>run_computer</code> 前都检查 <code>policy_version</code> 并 <code>PUT /v1/policy</code>；流量先过 guest <code>127.0.0.1:893</code> 再过 host <code>net-gateway</code>　·　统一策略场景下由 host <code>net-gateway</code> / eBPF 直接兜底（配合 guest <code>agent-sandbox.nft</code> 禁止 <code>agentbrowser</code> 直连 loopback 除 <code>9222</code> + Chromium <code>URLBlocklist</code>）；若需支持与 <code>run_code</code> 不同的独立 UI 策略，改为由 <code>sbx-mgr</code> 随 <code>SetNetworkPolicy</code> 经 vsock 主动推送，不再在热路径轮询</span></div><div class="line"><span class="ln">L338</span><span>8　·　截图 Base64 膨胀与制品本地落盘（<code>artifacts.rs</code>, <code>run_browser.rs</code>, <code>run_computer.rs</code>）　·　PNG 截图塞进 JSON 做 base64（+33% 膨胀，16 MiB 上限）再经 <code>net-gateway</code> → <code>data-plane</code> → <code>gateway</code> 解码写单机本地盘；下载/导入还要多走一轮 <code>files:read</code>/<code>files:write</code>　·　gRPC 原始 <code>bytes</code> / 流式传输直出 <code>spaced</code> → <code>Data Plane</code>；持久化制品改存 SPACE 已有的 S3 对象存储（复用 <code>l30_storage/storage/vend/store</code>）+ Postgres 元数据，下载走 <code>Data Plane</code> 流式代理或预签名 URL</span></div><div class="line"><span class="ln">L383</span><span>- 挂起/恢复零缝衔接：<code>spaced-host</code> 的 <code>LazyClient</code> 在 <code>PrepareSuspend</code> 时自动清空旧 vsock 连接、在 <code>NotifyResume</code> 后自动重建，而 Guest 内的 Xvfb/Chromium/<code>browserd</code>/<code>computerd</code>（连同 <code>boot_id</code>、<code>boot_epoch</code>、<code>History</code> 帧缓存与 CDP Context）随内存快照原样存活！</span></div><div class="line"><span class="ln">L384</span><span>- 向后兼容：老镜像（未安装 <code>browserd</code>/<code>computerd</code> 或老版 <code>spaced</code>）不会在 <code>WaitReadyResponse.platform</code> 中宣告新能力，<code>spaced-host</code> 的 <code>OperationClient::authorize</code> 直接返回标准 <code>guest_capability_unsupported</code>（<code>FailedPrecondition</code>），无需探测 <code>/healthz</code> 或回退 <code>agent-guest-ctl</code>。</span></div><div class="line"><span class="ln">L398</span><span>- 合并为单个 <code>agentui</code> 守护进程后，浏览器与桌面的单飞锁、<code>boot_id</code>、<code>boot_epoch</code>、<code>Actions</code> 取消/回执表在 Guest 内天然统一原子化，彻底替代原来外挂 <code>gateway</code> 里的单机内存 <code>WorkspaceGate.ui</code> 互斥锁，完美支持控制面/数据面多副本水平扩展！</span></div><div class="line"><span class="ln">L420</span><span>Stage 1（地基：集成 <code>agent-execution</code>）　·　① 新增 <code>GuestOperation</code> + <code>AgentUi</code> vsock proto；② <code>spaced-guest</code> 支持 UDS 转发到合并后的 <code>agentui</code> 桌面服务；③ 在 <code>API</code> + <code>Data Plane</code> 按 <code>NativeFileAccessApi</code> 模式接入 <code>tools:*</code> 与 <code>/mcp</code>；④ 制品迁 S3　·　1) 先发新 <code>spaced-host</code> / <code>sbx-mgr</code> / <code>node-api</code>（兼容老 Guest，遇老 Guest 返回 <code>guest_capability_unsupported</code>）；2) 发布含新版 <code>spaced-guest</code> + UDS 桌面服务的新版 <code>agent-sandbox</code> 模板；3) 在 <code>API</code>/<code>Data Plane</code> 开启新路由　·　新公共路由标记 <code>NativeOperationStatus::IncubatingHidden</code>，由 <code>HiddenOperationsGate</code> 放量；迁移期内旧外挂 <code>agent-tool-gateway</code> 可并行运行互不干扰</span></div></div></details></section><section id="s7"><span class="num">07 / 09</span><span class="pill p0">P0</span><h2>WASI 需要独立的制品与凭证信任链</h2><p><strong>对应 L133–140、174–202、206–229、422。</strong> 保留“只向插件开放受控宿主 HTTP”的思路。先以无网络、无凭证、无 VM bridge 的纯计算插件验证收益，再决定是否引入共享 Worker。Cube 的 MCP 方案能作为 VM 对照组，不能为 Wasmtime 的冷启动或隔离效果背书。</p>
+<ol>
+<li><strong>明确谁有权发布原生代码。</strong> <a href="https://docs.wasmtime.dev/api/wasmtime/component/struct.Component.html#method.deserialize_file">Wasmtime 的组件反序列化</a> 继承<a href="https://docs.wasmtime.dev/api/wasmtime/struct.Module.html#method.deserialize">模块加载的安全前提</a>。<code>AuthenticatedFile::open_catalog</code> 验证既有文件和独立固定的摘要，不负责给任意下载文件建立可信来源。<a href="https://docs.kernel.org/filesystems/fsverity.html">fs-verity</a> 需要可信的预期摘要。只接受原始 Wasm，受控构建器签发包含源码、WIT、AOT 摘要、架构、引擎配置和版本的清单。执行端校验发布者与授权，确保加载的始终是验证过的不可变对象，避免按可替换路径再次打开。验证失败则拒绝或从经核准的原始 Wasm 重新编译。</li>
+<li><strong>单独限制宿主调用。</strong> <a href="https://docs.wasmtime.dev/api/wasmtime/struct.Config.html#method.epoch_interruption">Wasmtime 的 epoch 和 fuel</a> 不能中断阻塞的宿主操作。总截止时间应覆盖排队、DNS、连接、响应体、输出背压和取消清理。每次调用创建独立 Store 和资源表，隔离主机句柄、连接池和凭证，验证超时后可回收。删除“彻底阻断跨租户残留”的承诺。</li>
+<li><strong>保留凭证授权的证据。</strong> L165 使用 invocation ID，L228 的元组却丢掉了该字段。当前 credmgr 根据受信的执行记录校验调用节点、执行代次与策略，解析后再读一次。插件需要同等可核对的调用记录或授权，并将凭证限制到允许的目标、方法和路径。禁止从插件自报的 org 或策略引用直接取密。<code>SanitizedRequest</code> 目前仅 <code>pub(super)</code>，<code>allows_dns_query</code> 是网关中的布尔判定函数。先抽出共享的请求校验与策略决策，再由各宿主适配器执行解析和连接。</li>
+<li><strong>确定版本边界。</strong> 若只做独立插件调用，可先版本化插件发布清单和 Worker 能力。若确实增加 <code>EnvironmentDefinition</code> 必需语义，按仓库契约升 schema，分别处理 wire、身份哈希、已落盘定义和旧读者。<code>RuntimeControl</code> 的 VM 状态、暂停与启动接口不会自然提供函数调用。WIT 草图中需要补齐请求、结果和错误类型，把可选 bridge 拆成独立 world 或明确的拒绝实现。<a href="https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md">WIT 规范</a> 可作校验依据。</li>
+</ol>
+<details class="sources"><summary>本地源码与文档　·　6 处</summary><code>crates/l40_api/node/runtime/core/src/authenticated_source.rs:18–24,64–83</code><code>crates/l40_api/credmgr/server/src/credential_injection_authority.rs:71–95,178–249</code><code>crates/l40_api/net/gateway/server/src/tcp_proxy/routing_headers.rs:98–104</code><code>crates/l40_api/net/gateway/server/src/egress.rs:202–210</code><code>crates/l40_api/node/runtime/core/src/control.rs:62–75</code><code>docs/execution-environments.md:81–101,344–360,465–479</code></details>
+<details><summary>对照原稿节选　·　10 行</summary><div class="excerpt"><div class="line"><span class="ln">L135</span><span>- fs-verity 完整性校验：<code>AuthenticatedFile::open_catalog</code> 与 <code>SourcePins</code> 可直接用于封存 worker 上缓存的 <code>.wasm</code> / AOT 预编译 <code>.cwasm</code> 插件制品。</span></div><div class="line"><span class="ln">L180</span><span>- 按 <code>docs/execution-environments.md</code> 契约，因新增必需语义，将 <code>EnvironmentDefinition.schema_version</code> 演进至 <code>3</code>（旧节点自动 fail-closed 拒绝未知 schema），从而平滑复用现有的 <code>NodeExecutionInventory</code>、<code>EnvironmentPlacementGate</code> 与 <code>node_group_placement</code>。</span></div><div class="line"><span class="ln">L196</span><span>import space:sandbox/bridge@0.1.0;</span></div><div class="line"><span class="ln">L202</span><span>&gt; 将 <code>space:sandbox/bridge</code> 作为可选 import，第三方 Agent 插件就能“无状态快速胶水逻辑跑在 WASI（2ms 冷启），重型编译/浏览器/桌面任务通过 <code>bridge</code> 委派给同租户的 Firecracker Sandbox”，把两类计算形态无缝打通！</span></div><div class="line"><span class="ln">L206</span><span>- 第三方上传标准 <code>.wasm</code> Component（限制体量如 ≤ 32 MiB），由隔离的 Builder 节点（<code>build-mgr</code>）执行两步验证：① WIT 接口静态校验（只允许导入白名单接口，拒绝 <code>wasi:filesystem</code> / <code>wasi:sockets</code>）；② 针对目标架构（<code>x86_64</code> / <code>aarch64</code>）运行 <code>wasmtime::Engine::precompile_component</code> 产出 AOT <code>.cwasm</code>（注意：<code>.cwasm</code> 绑定具体 Wasmtime 版本和 CPU ISA 特性集，因此 <code>EnvironmentReference</code> 必须包含 Wasmtime 版本与目标 CPU 特性集标识！）。</span></div><div class="line"><span class="ln">L210</span><span>- 拉取 <code>.cwasm</code> 后使用 <code>AuthenticatedFile</code> 开启 <code>fs-verity</code> 封存，随后使用 <code>Component::deserialize_file</code>（只读 <code>mmap</code>）加载——防止磁盘上的预编译原生机器码被篡改，并实现跨调用零拷贝代码页共享。</span></div><div class="line"><span class="ln">L216</span><span>- 强抢占机制：同时开启 Epoch Interruption（每 10ms 递增全局 epoch，用于严格 <code>wall_timeout_ms</code> 强制中断死循环）与 Fuel Metering（防止高 CPU 密集插件饿死同机租户），配合 <code>CodecAdmission</code> 控制实际并发执行核数。</span></div><div class="line"><span class="ln">L217</span><span>- Spectre 与多租户防御：开启 Wasmtime 默认的 guard pages（6 GiB 虚拟地址空洞或显式边界检查）、<code>cranelift_nan_canonicalization(true)</code>、禁用共享内存/多线程 Wasm proposal，并在槽位回收时依赖操作系统 <code>madvise(MADV_DONTNEED)</code> 零化脏页，彻底阻断跨租户内存残留。</span></div><div class="line"><span class="ln">L228</span><span>- 在 <code>credmgr</code> 扩展一个与 <code>ResolveNetworkCredentials</code> 平行的 RPC（如 <code>ResolvePluginNetworkCredentials</code>），以 <code>(node_id, k8s_node_uid, plugin_id, org_id, effective_network_policy_ref)</code> 替代 VM 的 <code>(sandbox_id, execution_generation)</code>，100% 复用 <code>AwsSecretsManagerResolver</code> 的 per-org STS Session Policy（<code>space-org-id=&lt;org_id&gt;</code>）、TOCTOU 双读校验与 <code>Zeroizing&lt;Vec&lt;u8&gt;&gt;</code> 内存零化。</span></div><div class="line"><span class="ln">L422</span><span>Stage 3（无状态插件：WASI Serverless）　·　① 演进 <code>EnvironmentDefinition</code> schema 3（<code>Wasmtime</code>/<code>WasmSandbox</code>）；② <code>build-mgr</code> 增加 WIT 校验 + AOT <code>.cwasm</code> 发布；③ 上线 <code>space-wasi-worker-svc</code>（<code>fs-verity</code> + pooling allocator）；④ <code>Data Plane</code> 接入 <code>:invoke</code> + 零 MITM <code>wasi:http</code> + <code>credmgr</code> 凭证解析　·　1) 先升级所有环境读取方（<code>internal-api</code>/<code>cluster-controller</code>/<code>api</code>）识别 schema 3；2) 部署 <code>credmgr</code> 插件凭证 RPC；3) 上线专用 WASI 节点组；4) 开放插件注册与调用　·　按节点组 + Feature Flag 灰度；老节点因不宣告 WASI 环境自动不参与调度，无回滚污染</span></div></div></details></section><section id="s8"><span class="num">08 / 09</span><span class="pill p1">P1</span><h2>把性能数字改成可复核的实验</h2><p><strong>对应 L98–101、139、202、215、241–245、290–313。</strong> 区分硬约束、可调默认值、条件推算与目标。原稿对消除每步启动进程的判断有价值，建议先用现有的孵化接口做基线。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>原稿表述</th>
+<th>可确认的事实</th>
+<th>建议改写或实验</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10,000 个环境补槽需要 50 分钟以上</td>
+<td>5 秒是默认协调周期，16 是全局同时在建上限。每轮数量还取决于目标缺口、<code>refill_per_tick</code> 和剩余 warming 预算</td>
+<td>若额外假设每轮仅补 16 个，625 轮约 52 分钟。此为场景推算。分别测建槽速率、Ready 速率、已有池命中率和冷建回退</td>
+</tr>
+<tr>
+<td>每步 3 次 PG 写、100% 路由未命中</td>
+<td>新会话、绑定、退出是三个逻辑阶段。首次等待退出记录有 3 秒预算，后台可重试。路由按会话等字段查缓存，绑定会主动失效旧路由</td>
+<td>对比“每步新命令”和“每个 episode 一个常驻进程”。分别记录 SQL 写语句、提交、WAL、缓存命中和每步端到端分位数</td>
+</tr>
+<tr>
+<td>每沙箱最多 2 个进程启动、每组织 5,000 条流、每节点 300 个沙箱</td>
+<td>8 个 payload 预算单位、Start 占 4 个，约束预解码阶段。5,000 是单数据面实例的组织默认值，300 是可配置的网络槽默认数。Prepare、Restore、Filesystem 的并发数也是可调默认值</td>
+<td>列明作用域、占用时长和配置。分别压测并发创建、稳定驻留和同时执行，记录拒绝与排队</td>
+</tr>
+<tr>
+<td>单节点 1,000–2,048 个环境、内存节省 5–10 倍</td>
+<td>256 GiB 均分给 1,024 或 2,048 个环境，毛预算分别为 256 或 128 MiB，尚未扣除宿主和服务</td>
+<td>测空闲、解释器、编译测试和浏览器四个负载，记录节点内存、PSS、脏页增长、PSI、OOM、磁盘水位和可恢复容量。先保留现有增长预留</td>
+</tr>
+<tr>
+<td>128 netns 亚毫秒、插件冷启 2 ms、恢复 15–30 ms、Step 1–3 ms</td>
+<td>暂无同环境样本支持这些结论</td>
+<td>分开测全量巡检与单项校验、冷拉取与热实例化、VMM 恢复与首个有效响应、空操作与真实动作。包括排队、超时及失败率</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/blog/posts/2026-09-01-unisound-rl-rollout.md#L13-L17">CubeSandbox 收录的 Unisound RL 案例</a> 对口径的区分值得沿用。其 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/blog/posts/2026-09-01-unisound-rl-rollout.md#L51-L79">v0.6.0 测试配置</a> 为 128 核、251 GiB，单环境 1 核、4 GiB。文中报告无超卖边界约 58、调度上限约 117、实测稳态约 80–100。该组数字仅代表对应的 SWE 负载，不能用作 SPACE 的容量预测。</p>
+<p><strong>最小实验</strong>　固定模板、硬件、并发、动作及输出大小，A 每步创建命令，B 使用已有 <code>process-sessions</code> 和 WebSocket 驱动一个常驻 Runner，C 在 B 上增加多环境复用。B 的 <code>InputAccepted</code> 只确认输入，Runner 须返回带序号的完成结果。分别计量首次就绪、每步 p50/p95/p99、成功步数每秒、每千成功步成本、重连期间未决结果和回收耗时。若 B 已满足目标，暂缓 C。<code>process-sessions</code> 是孵化接口，不能直接向训练客户端承诺兼容性。</p>
+<details class="sources"><summary>本地源码与文档　·　10 处</summary><code>crates/l40_api/cluster/controller/server/src/warm_pool.rs:113–137,438–445,1417–1429</code><code>crates/l40_api/data/plane/server/src/native.rs:109–165,1151–1221</code><code>crates/l40_api/data/plane/server/src/native/websocket.rs:1322–1362</code><code>crates/l20_domain/public/api/src/routes.rs:224</code><code>crates/l20_domain/spaced/guest/protocol/src/process_limits.rs:1–6</code><code>crates/l40_api/data/plane/server/src/lib.rs:155,173</code><code>crates/l50_app/data/plane/svc/src/main.rs:65–70</code><code>crates/l40_api/node/mgr/server/src/net.rs:15,304</code><code>crates/l40_api/node/mgr/server/src/run.rs:75,413–415</code><code>crates/l40_api/node/mgr/server/src/lifecycle_limiter.rs:88–104</code></details>
+<details><summary>对照原稿节选　·　9 行</summary><div class="excerpt"><div class="line"><span class="ln">L98</span><span>- Phase 1（风险最低，立竿见影）：保留每沙箱 <code>net-gateway</code> sidecar，用 <code>aya</code> TC 程序全面替换 <code>sns-&lt;slot&gt;</code> 内的 4 组 nftables（<code>sandbox_l2</code>、<code>space_firewall_rules</code>、<code>sandbox</code>、<code>proxy</code>）与策略路由。<code>node-mgr</code> 在 <code>slot_pool</code> 预创建 slot 时直接挂载同一份已加载/pinned 的 BPF 程序（仅更新 per-ifindex config map），将 128 命名空间的启动巡检从秒级 <code>nft</code> 子进程并发降为亚毫秒级 BPF link/map 校验，同时彻底根除 <code>nft</code> 版本差异与 JSON AST 校验代码。</span></div><div class="line"><span class="ln">L101</span><span>- 收益：300 沙箱不再需要 300 个 <code>space-netgtw-svc</code> 进程（省下数百 MiB RSS、数千个空闲 FD 与启动并发抖动），为单节点承载 1,000–2,000+ RL 沙箱扫平障碍。</span></div><div class="line"><span class="ln">L202</span><span>&gt; 将 <code>space:sandbox/bridge</code> 作为可选 import，第三方 Agent 插件就能“无状态快速胶水逻辑跑在 WASI（2ms 冷启），重型编译/浏览器/桌面任务通过 <code>bridge</code> 委派给同租户的 Firecracker Sandbox”，把两类计算形态无缝打通！</span></div><div class="line"><span class="ln">L215</span><span>- 预先 mmap 虚拟内存槽位（例如每 Worker 256–1024 个槽位，每槽 64 MiB 线性内存 + 1 MiB 表），实例化延迟降至 &lt; 1 ms，彻底避免高频 <code>mmap</code>/<code>munmap</code> 造成的内核 TLB shootdown。</span></div><div class="line"><span class="ln">L243</span><span>3. 单步命令执行路径　·　Native <code>/commands</code>（<code>native.rs</code>）每步产生：3 次 Postgres 写（<code>create_session</code> + <code>BindProcess</code> + 同步阻塞最多 3s 的 <code>RecordProcessExited</code>）+ 1 次 100% 未命中的路由查询 + Guest 内每步新建 1 个 OS 线程（<code>SpawnThread::start</code>）+ <code>fork/exec</code>；每沙箱并发启动上限仅 2（<code>START_PAYLOAD_SLOTS = 4</code>）；单 Data Plane 副本单 Org 并发流上限仅 <code>5,000</code>　·　100 万步 = 300 万+ Postgres 写入 + 100 万次路由缓存未命中 + 100 万次 Guest 线程与进程创建；单租户 10k 并发直接触发 5,000 流上限拒载</span></div><div class="line"><span class="ln">L244</span><span>4. 调度与温池补槽速率　·　K8s 温池（<code>warm_pool.rs</code>）由单点 Leader 每 <code>5s</code> 巡检，全局并发建槽上限仅 <code>16</code>；每个沙箱都是 K8s Pod（etcd + scheduler + kubelet + CNI + Go shim）　·　突发拉起 10,000 个 RL 环境仅温池补槽就需 &gt; 50 分钟，apiserver/etcd 成为最大瓶颈</span></div><div class="line"><span class="ln">L245</span><span>5. 节点密度与内存超卖　·　单节点网络槽默认 <code>DEFAULT_MAX_SLOTS = 300</code>；<code>lifecycle_limiter.rs</code> 限制每节点同时仅 8 个 <code>PrepareSandbox</code> / <code>RestoreVmState</code> 和 4 个 <code>Filesystem</code>；<code>memory_admission.rs</code> 累加所有活跃 cgroup 的 <code>memory.max - memory.current</code> 预留空间，堵死了内存超卖；<code>cgroup.rs</code> 仅支持整数 vCPU　·　单机 256 GiB 内存却无法通过共享只读 Base Snapshot 页承载 500–1000 个轻量 RL 环境，且批量 Reset 排队严重</span></div><div class="line"><span class="ln">L303</span><span>- 收益：① 100 个从同一 Base/父 Checkpoint 分支出的 RL 环境共享全部未修改内存页（RAM 消耗降低 5×–10×）；② 回滚/分支无需拷贝或 <code>FICLONE</code> 几 GiB 的 <code>memory</code> 文件，VM 恢复延迟可压至 &lt; 15–30ms；③ 每次 <code>Diff</code> 快照只需读取脏页位图导出几 MiB 差异页，天然适配多步树搜索！</span></div><div class="line"><span class="ln">L309</span><span>2. 常驻 Guest RL Runner（消除 <code>SpawnThread</code> + <code>fork/exec</code>）：利用第 4 节的 <code>spaced-guest</code> vsock 扩展（或沙箱内常驻 <code>rl-envd</code> 服务），每个 Step 直接通过 <code>Step(action) -&gt; (observation, reward, done, info)</code> 二进制消息送入长驻进程（如已预热的 Python/Bash/Jupyter/Browser/Computer 解释器进程），每步 0 次 Postgres 写入、0 次路由缓存未命中、0 次 <code>fork/exec</code>，将单步基础设施延迟从 ~50–150ms 降至 1–3ms。</span></div></div></details></section><section id="s9"><span class="num">09 / 09</span><span class="pill 路线图">路线图</span><h2>建议替换原文第 5 章的路线图</h2><p><strong>对应 L414–423。</strong> 所有新增客户可见行为默认关闭。下表顺序代表优先级，网络与插件均可独立试验。先验证读端、再开启写端。每次回滚列明存量数据由哪版软件读取，在途任务由谁接手。文中的“回滚”要标清对象。环境 rewind 恢复运行状态，发布回滚切换软件版本。SPACE 的 pause/resume 保留驻留 VM，suspend/restore 才会释放资源并从快照恢复。</p>
+<div class="tablebox" role="region" aria-label="可横向滚动的对照表" tabindex="0"><table>
+<thead>
+<tr>
+<th>工作</th>
+<th>最小交付</th>
+<th>放量证据</th>
+<th>回退路径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1　Agent</td>
+<td>同一工作区只读截图经 vsock，然后接一个有副作用的动作</td>
+<td>新旧 Host、Guest、休眠快照矩阵。断线、双副本和取消竞态下无重复动作</td>
+<td>关闭新工作区准入，保留原入口。已切换的工作区先处理 pending，保留能读新状态的服务，禁止盲切</td>
+</tr>
+<tr>
+<td>2　RL 交互</td>
+<td>在现有 VM 上验证常驻 Runner，独立核算控制面与数据面开销</td>
+<td>断流后按序号对账，过期授权拒绝，慢环境不拖住同批其他流</td>
+<td>停新 episode，允许旧流排空。下一轮可回到命令基线，不重复当前步骤</td>
+</tr>
+<tr>
+<td>3　同节点分支</td>
+<td>先做 <code>1→2</code>、一次完整一致性捕获、逐项结果和非裁剪回滚，沿用 File 后端</td>
+<td>父实例可继续、兄弟写入隔离、重试不增生、旧代拒绝、节点重启可对账</td>
+<td>停新派生，保留能读引用与代次的控制器，待使用者释放再回收。原 ECW 磁盘 fork 保持兼容</td>
+</tr>
+<tr>
+<td>4　网络</td>
+<td>先验证已有分类器，依据剖析结果挑选一项可独立回退的优化</td>
+<td>规则等价、网关失效时拒绝、slot 复用、版本混跑、完整启动和恢复数据</td>
+<td>停该节点接新租约，确认排空及原生 nft socket 等依赖可用后恢复匹配的镜像和配置。验证 nft 规则与流量再接单</td>
+</tr>
+<tr>
+<td>5　WASI</td>
+<td>纯计算试验通过后，再依次开放受控 HTTP、凭证、沙箱委托</td>
+<td>非可信 AOT 拒绝、宿主超时终止、租户隔离、旧读取方行为和缓存版本验证</td>
+<td>停新注册和调用，排空任务，保留能处理已写新格式的读取方。旧引擎只读取匹配的缓存</td>
+</tr>
+</tbody>
+</table></div>
+<p>在退役旧组件之前，单独核验部署与回滚目标。可借鉴 <a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/docs/guide/component-multiversion.md#L18-L56">Cube 按版本并存的运行组件</a>，保留旧模板或休眠快照需要的可执行版本。对 BPF 持久化 map，还应记录旧数据迁移中断的处理，<a href="https://github.com/TencentCloud/CubeSandbox/blob/07287ef8adbaab211a79462443f7b398f815bd54/CubeNet/cubevs/migration.go#L95-L103">Cube 的迁移顺序</a> 是一个具体参考。切换开关无法撤销写入、复活旧连接或自动转换格式。</p>
+<h3>编辑清单</h3>
+<ul>
+<li>原稿包含 85 处本机 <code>file://</code> 链接，去掉机器路径后对应的 58 个仓库路径均可找到。对外发布时换成仓库相对链接或固定提交链接，并把不连续的行号拆成独立锚点。</li>
+<li>对每项结论注明“代码事实 / 工作区实验 / 目标 / 已测结果”。把“已投产”“100% 确定性”“无回滚污染”等换成适用范围、依赖和失败行为。</li>
+<li>第 1.4 节的 crate 清单保留为候选布局。<code>l10_foundation</code> 只放无 SPACE 业务语义的通用机制。slot 身份、防火墙策略映射等归属由领域语义和 I/O 决定，见 <code>crates/l10_foundation/AGENTS.md:1–5,30–37</code>。</li>
+<li>将总览留给架构决策。另附工具动作、批量分支、网络后端和 WASI 四份设计记录，每份都列出状态持有者、兼容矩阵、失败案例、性能对照与回滚条件。</li>
+</ul>
+<details><summary>对照原稿节选　·　4 行</summary><div class="excerpt"><div class="line"><span class="ln">L420</span><span>Stage 1（地基：集成 <code>agent-execution</code>）　·　① 新增 <code>GuestOperation</code> + <code>AgentUi</code> vsock proto；② <code>spaced-guest</code> 支持 UDS 转发到合并后的 <code>agentui</code> 桌面服务；③ 在 <code>API</code> + <code>Data Plane</code> 按 <code>NativeFileAccessApi</code> 模式接入 <code>tools:*</code> 与 <code>/mcp</code>；④ 制品迁 S3　·　1) 先发新 <code>spaced-host</code> / <code>sbx-mgr</code> / <code>node-api</code>（兼容老 Guest，遇老 Guest 返回 <code>guest_capability_unsupported</code>）；2) 发布含新版 <code>spaced-guest</code> + UDS 桌面服务的新版 <code>agent-sandbox</code> 模板；3) 在 <code>API</code>/<code>Data Plane</code> 开启新路由　·　新公共路由标记 <code>NativeOperationStatus::IncubatingHidden</code>，由 <code>HiddenOperationsGate</code> 放量；迁移期内旧外挂 <code>agent-tool-gateway</code> 可并行运行互不干扰</span></div><div class="line"><span class="ln">L421</span><span>Stage 2（内核底座：eBPF <code>aya</code> Phase 1）　·　① 落 <code>ebpf/space-net-bpf</code> + <code>l10_foundation/ebpf/{abi,loader}</code> + <code>l40_api/node/ebpf</code>；② 替换 <code>tap0</code> L2/护栏/动态防火墙/TPROXY (<code>bpf_sk_assign</code>)，保留 per-sandbox <code>net-gateway</code>　·　1) 先在 CI 特权 Linux 环境跑通与 <code>firewall.rs</code> 等价的回归测试及 <code>linux_containment_benchmark</code> 对比；2) Canary Worker 节点开启 eBPF 后端　·　<code>SPACE_NODEMGR_EBPF_NETWORK_ENABLED=false</code>（default-off）；支持节点级回退 <code>Nftables</code> 后端（排水或重启清理 bpffs pin）</span></div><div class="line"><span class="ln">L422</span><span>Stage 3（无状态插件：WASI Serverless）　·　① 演进 <code>EnvironmentDefinition</code> schema 3（<code>Wasmtime</code>/<code>WasmSandbox</code>）；② <code>build-mgr</code> 增加 WIT 校验 + AOT <code>.cwasm</code> 发布；③ 上线 <code>space-wasi-worker-svc</code>（<code>fs-verity</code> + pooling allocator）；④ <code>Data Plane</code> 接入 <code>:invoke</code> + 零 MITM <code>wasi:http</code> + <code>credmgr</code> 凭证解析　·　1) 先升级所有环境读取方（<code>internal-api</code>/<code>cluster-controller</code>/<code>api</code>）识别 schema 3；2) 部署 <code>credmgr</code> 插件凭证 RPC；3) 上线专用 WASI 节点组；4) 开放插件注册与调用　·　按节点组 + Feature Flag 灰度；老节点因不宣告 WASI 环境自动不参与调度，无回滚污染</span></div><div class="line"><span class="ln">L423</span><span>Stage 4（高密度 RL Env + eBPF Phase 2）　·　① Direct RL 节点池 + <code>CloneTree</code> 1→N 分支 &amp; 非破坏性 <code>RewindToCheckpoint</code>；② Firecracker UFFD 按需分页器；③ Data Plane 批量多路复用 Step 流 + Guest 常驻 RL Runner；④ eBPF Phase 2 共享节点级 <code>net-gateway</code> + <code>sockmap</code> L4 直通，将单机 slot 提至 1,000+　·　1) 先仅对独立 <code>rl-direct</code> <code>NodeGroup</code> 启用 Direct Ephemeral 模式与 UFFD；2) 独立压测 10k 并发下 btrfs 元数据锁、UFFD 缺页延迟与内存超卖 PSI 指标　·　<code>SandboxPersistenceMode::Ephemeral</code> 严格与持久化沙箱隔离，不触碰现有 S3 snapshot/suspend 路径</span></div></div></details></section><footer>节选按原稿行号展示，省略原机链接并简化表格格式。　<a href="#overview">返回开头 ↑</a></footer></article></main></body></html>

@@ -14,16 +14,18 @@ fn main() -> anyhow::Result<()> {
         &shared_includes,
     )?;
     let operations_proto = proto_root.join("spaced/operations/v1/operations.proto");
+    let desktop_proto = proto_root.join("spaced/operations/v1/desktop_ui.proto");
     let operations_builder = tonic_prost_build::configure()
         .type_attribute(
             ".space.spaced.operations.v1.SendInputRequest",
             "#[derive(zeroize::Zeroize, zeroize::ZeroizeOnDrop)]",
         )
         .skip_debug([".space.spaced.operations.v1.SendInputRequest"])
-        .bytes(".space.spaced.operations.v1.FileChunk.data");
+        .bytes(".space.spaced.operations.v1.FileChunk.data")
+        .bytes(".space.spaced.operations.v1.UiFrameChunk.data");
     pplx_space_common_proto_build::compile_protos(
         operations_builder,
-        std::slice::from_ref(&operations_proto),
+        &[operations_proto, desktop_proto],
         &shared_includes,
     )?;
 

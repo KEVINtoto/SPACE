@@ -83,11 +83,7 @@ impl RawFrame {
         (ratio(changed, (self.width * self.height) as usize), bounds)
     }
 
-    pub fn encode(
-        &self,
-        id: FrameToken,
-        limit: usize,
-    ) -> Result<(ComputerFrame, usize), ToolError> {
+    pub fn encode_png(&self, limit: usize) -> Result<Vec<u8>, ToolError> {
         let mut png = Vec::new();
         let mut encoder = png::Encoder::new(&mut png, self.width, self.height);
         encoder.set_color(png::ColorType::Rgb);
@@ -104,6 +100,15 @@ impl RawFrame {
                 "screenshot exceeds the frame byte limit",
             ));
         }
+        Ok(png)
+    }
+
+    pub fn encode(
+        &self,
+        id: FrameToken,
+        limit: usize,
+    ) -> Result<(ComputerFrame, usize), ToolError> {
+        let png = self.encode_png(limit)?;
         let size = png.len();
         Ok((
             ComputerFrame {
