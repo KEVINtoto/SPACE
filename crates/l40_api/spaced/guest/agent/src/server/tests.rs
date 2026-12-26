@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use pplx_space_spaced_guest_protocol::{
     proto::{
@@ -7,13 +7,14 @@ use pplx_space_spaced_guest_protocol::{
     },
     ui_frame,
 };
+use pplx_space_spaced_guest_ui_model::FrameToken;
 use sha2::{Digest, Sha256};
 use tokio::net::UnixStream;
 use tokio_util::sync::CancellationToken;
 use tonic::transport::{Channel, Endpoint};
 
 use super::*;
-use crate::computer::{ActiveWindow, FrameBounds, RawFrame};
+use crate::computer::{ActiveWindow, ComputerBackend, FrameBounds, RawFrame, X11Backend};
 
 fn frame(target: bool, remote: bool, window: u32) -> RawFrame {
     let width = 200;
@@ -152,6 +153,10 @@ async fn observe_static_frame_over_temp_uds() {
     assert_eq!(header.total_bytes as usize, expected_png.len());
     assert_eq!(header.sha256, Sha256::digest(&expected_png).as_slice());
     assert_eq!(png, expected_png);
+    header
+        .frame_id
+        .parse::<FrameToken>()
+        .expect("synthetic ObserveUi frame_id is a FrameToken");
 
     // Step 4: a PNG that spans more than three 64 KiB chunks.
     let large = wide_frame();
@@ -198,6 +203,59 @@ async fn observe_static_frame_over_temp_uds() {
     assert_eq!(header.total_bytes as usize, large_png.len());
     assert_eq!(header.sha256, Sha256::digest(&large_png).as_slice());
     assert_eq!(png, large_png);
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server task ends")
+        .expect("server join")
+        .expect("server serve");
+    drop(directory);
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable Xvfb display and Xauthority"]
+async fn observe_x11_frame_over_temp_uds() {
+    let display = std::env::var("AGENT_TEST_X11_DISPLAY").expect("fixture display");
+    let xauthority =
+        PathBuf::from(std::env::var_os("AGENT_TEST_X11_AUTHORITY").expect("fixture Xauthority"));
+    let shutdown = CancellationToken::new();
+    let backend = Arc::new(
+        X11Backend::spawn(display, xauthority, 701, shutdown.clone()).expect("spawn X11 backend"),
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !backend.ready() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("X11 backend became ready");
+
+    let directory = tempfile::tempdir().expect("temp dir");
+    let socket_path = directory.path().join("agent-ui.sock");
+    let service = AgentUiService::with_x11(Arc::clone(&backend), current_uid());
+    let listener = tokio::net::UnixListener::bind(&socket_path).expect("bind temp UDS");
+    let server = tokio::spawn(serve_unix(listener, service.clone(), shutdown.clone()));
+    let mut client = connect_uds(socket_path).await;
+
+    let (header, png) = collect_png(&mut client, 12).await;
+    let captured = backend
+        .capture_observe()
+        .await
+        .expect("independent computer capture");
+    let expected_png = captured
+        .frame
+        .encode_png(4 * 1024 * 1024)
+        .expect("encode captured PNG");
+    assert_eq!(header.width, captured.frame.width);
+    assert_eq!(header.height, captured.frame.height);
+    assert_eq!(header.total_bytes as usize, expected_png.len());
+    assert_eq!(header.sha256, Sha256::digest(&expected_png).as_slice());
+    assert_eq!(png, expected_png);
+    header
+        .frame_id
+        .parse::<FrameToken>()
+        .expect("X11 ObserveUi frame_id is a FrameToken");
 
     shutdown.cancel();
     tokio::time::timeout(Duration::from_secs(2), server)

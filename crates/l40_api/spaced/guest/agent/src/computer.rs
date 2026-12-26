@@ -7,7 +7,14 @@ use tokio_util::sync::CancellationToken;
 mod capture;
 mod frame;
 mod x11;
-pub(crate) use frame::{ActiveWindow, FrameBounds, RawFrame};
+pub(crate) use frame::{ActiveWindow, FrameBounds, FrameToken, History, RawFrame, Snapshot};
+pub(crate) use x11::X11Backend;
+
+/// One ObserveUi capture: a history token plus the raw RGB frame.
+pub(crate) struct CapturedObserve {
+    pub frame_id: FrameToken,
+    pub frame: RawFrame,
+}
 
 #[async_trait::async_trait]
 pub trait ComputerBackend: Send + Sync {

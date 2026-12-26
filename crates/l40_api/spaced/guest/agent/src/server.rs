@@ -13,6 +13,7 @@ use pplx_space_spaced_guest_protocol::{
     },
     ui_frame,
 };
+use pplx_space_spaced_guest_ui_model::{ToolError, ToolErrorCode};
 use sha2::{Digest, Sha256};
 use tokio::{
     net::UnixListener,
@@ -22,12 +23,12 @@ use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status};
 
-use crate::computer::RawFrame;
+use crate::computer::{CapturedObserve, History, RawFrame, Snapshot, X11Backend};
 
 const CHUNK_BYTES: usize = 64 * 1024;
 const STREAM_QUEUE: usize = 2;
 const DEFAULT_MAX_BYTES: usize = 4 * 1024 * 1024;
-const STATIC_FRAME_ID: &str = "frame_42_7";
+const SYNTHETIC_EPOCH: u64 = 42;
 
 #[derive(Clone)]
 pub(crate) struct AgentUiService {
@@ -35,11 +36,21 @@ pub(crate) struct AgentUiService {
 }
 
 struct AgentUiInner {
-    frame: Mutex<RawFrame>,
+    backend: ObserveBackend,
     desktop: Mutex<()>,
     allowed_uid: u32,
     observe_slot: Arc<Semaphore>,
     producers: ProducerTracker,
+}
+
+enum ObserveBackend {
+    Synthetic(Box<SyntheticDesktop>),
+    X11(Arc<X11Backend>),
+}
+
+struct SyntheticDesktop {
+    frame: Mutex<RawFrame>,
+    history: Mutex<History>,
 }
 
 struct ProducerTracker {
@@ -54,9 +65,23 @@ struct ProducerGuard {
 
 impl AgentUiService {
     pub(crate) fn with_static_frame(frame: RawFrame, allowed_uid: u32) -> Self {
+        Self::new(
+            ObserveBackend::Synthetic(Box::new(SyntheticDesktop {
+                frame: Mutex::new(frame),
+                history: Mutex::new(History::new(SYNTHETIC_EPOCH)),
+            })),
+            allowed_uid,
+        )
+    }
+
+    pub(crate) fn with_x11(backend: Arc<X11Backend>, allowed_uid: u32) -> Self {
+        Self::new(ObserveBackend::X11(backend), allowed_uid)
+    }
+
+    fn new(backend: ObserveBackend, allowed_uid: u32) -> Self {
         Self {
             inner: Arc::new(AgentUiInner {
-                frame: Mutex::new(frame),
+                backend,
                 desktop: Mutex::new(()),
                 allowed_uid,
                 observe_slot: Arc::new(Semaphore::new(1)),
@@ -68,8 +93,16 @@ impl AgentUiService {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn replace_frame(&self, frame: RawFrame) {
-        *self.inner.frame.lock().await = frame;
+        match &self.inner.backend {
+            ObserveBackend::Synthetic(source) => {
+                *source.frame.lock().await = frame;
+            }
+            ObserveBackend::X11(_) => {
+                panic!("replace_frame is only available for synthetic ObserveUi tests")
+            }
+        }
     }
 
     pub(crate) async fn wait_for_producers(&self) {
@@ -80,6 +113,27 @@ impl AgentUiService {
             }
             notified.await;
         }
+    }
+}
+
+impl ObserveBackend {
+    async fn capture(&self) -> Result<CapturedObserve, ToolError> {
+        match self {
+            Self::Synthetic(source) => source.capture().await,
+            Self::X11(backend) => backend.capture_observe().await,
+        }
+    }
+}
+
+impl SyntheticDesktop {
+    async fn capture(&self) -> Result<CapturedObserve, ToolError> {
+        let frame = self.frame.lock().await.clone();
+        let frame_id = self
+            .history
+            .lock()
+            .await
+            .insert(Snapshot::new(frame.clone()));
+        Ok(CapturedObserve { frame_id, frame })
     }
 }
 
@@ -116,6 +170,23 @@ impl AgentUiInner {
     }
 }
 
+fn status_from_tool(error: ToolError) -> Status {
+    match error.code {
+        ToolErrorCode::InvalidInput => Status::invalid_argument(error.message),
+        ToolErrorCode::QuotaExceeded => Status::resource_exhausted(error.message),
+        ToolErrorCode::SandboxUnavailable => Status::unavailable(error.message),
+        ToolErrorCode::Cancelled => Status::cancelled(error.message),
+        ToolErrorCode::Timeout => Status::deadline_exceeded(error.message),
+        ToolErrorCode::StaleFrame
+        | ToolErrorCode::IdempotencyConflict
+        | ToolErrorCode::InFlight
+        | ToolErrorCode::OutcomeUnknown
+        | ToolErrorCode::SessionExpired
+        | ToolErrorCode::PolicyDenied
+        | ToolErrorCode::GuestError => Status::internal(error.message),
+    }
+}
+
 #[tonic::async_trait]
 impl DesktopUi for AgentUiService {
     type ObserveUiStream = ReceiverStream<Result<ObserveUiPart, Status>>;
@@ -128,7 +199,7 @@ impl DesktopUi for AgentUiService {
         let request = request.into_inner();
         if request.source != UiSource::Computer as i32 {
             return Err(Status::invalid_argument(
-                "static ObserveUi currently serves the computer source",
+                "ObserveUi currently serves the computer source",
             ));
         }
         let limit = if request.max_bytes == 0 {
@@ -147,14 +218,24 @@ impl DesktopUi for AgentUiService {
 
         let (header, png) = {
             let _desktop = self.inner.desktop.lock().await;
-            let frame = self.inner.frame.lock().await;
-            let png = frame
-                .encode_png(limit)
-                .map_err(|error| Status::internal(error.message))?;
+            let captured = self
+                .inner
+                .backend
+                .capture()
+                .await
+                .map_err(status_from_tool)?;
+            let frame_id = captured.frame_id;
+            let width = captured.frame.width;
+            let height = captured.frame.height;
+            let frame = captured.frame;
+            let png = tokio::task::spawn_blocking(move || frame.encode_png(limit))
+                .await
+                .map_err(|_| Status::internal("PNG encoder task failed"))?
+                .map_err(status_from_tool)?;
             let header = UiFrameHeader {
-                frame_id: STATIC_FRAME_ID.to_owned(),
-                width: frame.width,
-                height: frame.height,
+                frame_id: frame_id.to_string(),
+                width,
+                height,
                 total_bytes: u32::try_from(png.len())
                     .map_err(|_| Status::internal("PNG length does not fit in u32"))?,
                 sha256: Sha256::digest(&png).to_vec(),

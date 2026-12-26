@@ -16,6 +16,7 @@ const THUMB_HEIGHT: u32 = 100;
 const HISTORY_FRAMES: usize = 16;
 const HISTORY_BYTES: usize = 48 * 1024 * 1024;
 
+#[derive(Clone)]
 pub(crate) struct RawFrame {
     pub width: u32,
     pub height: u32,
