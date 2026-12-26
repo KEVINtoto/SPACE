@@ -34,15 +34,16 @@ use x11rb::{
 };
 
 use super::{
-    ComputerBackend,
+    CapturedObserve, ComputerBackend,
     capture::Operation,
     error,
-    frame::{History, RawFrame},
+    frame::{History, RawFrame, Snapshot},
     guest_error,
 };
 
 const PUMP_INTERVAL: Duration = Duration::from_millis(10);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(4);
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PIXELS: u32 = 4096 * 2160;
 
 x11rb::atom_manager! {
@@ -65,11 +66,18 @@ pub struct X11Backend {
     stopped: CancellationToken,
 }
 
-struct Job {
-    request: ComputerActionRequest,
-    cancel: CancellationToken,
-    deadline: Instant,
-    reply: oneshot::Sender<Result<ComputerActionResponse, ToolError>>,
+enum Job {
+    Execute {
+        request: ComputerActionRequest,
+        cancel: CancellationToken,
+        deadline: Instant,
+        reply: oneshot::Sender<Result<ComputerActionResponse, ToolError>>,
+    },
+    Capture {
+        cancel: CancellationToken,
+        deadline: Instant,
+        reply: oneshot::Sender<Result<CapturedObserve, ToolError>>,
+    },
 }
 
 impl X11Backend {
@@ -119,6 +127,51 @@ impl X11Backend {
     pub async fn wait_stopped(&self) {
         self.stopped.cancelled().await;
     }
+
+    /// Capture one raw desktop frame and record it in the worker history.
+    pub(crate) async fn capture_observe(&self) -> Result<CapturedObserve, ToolError> {
+        if !self.ready() {
+            return Err(error(
+                ToolErrorCode::SandboxUnavailable,
+                "X11 worker is unavailable",
+            ));
+        }
+        let cancel = CancellationToken::new();
+        let (reply, mut result) = oneshot::channel();
+        let deadline = Instant::now() + CAPTURE_TIMEOUT;
+        self.jobs
+            .try_send(Job::Capture {
+                cancel: cancel.clone(),
+                deadline,
+                reply,
+            })
+            .map_err(|_| {
+                error(
+                    ToolErrorCode::SandboxUnavailable,
+                    "X11 worker is unavailable",
+                )
+            })?;
+        tokio::select! {
+            biased;
+            result = &mut result => {
+                return result.map_err(|_| {
+                    error(
+                        ToolErrorCode::SandboxUnavailable,
+                        "X11 worker is unavailable",
+                    )
+                })?;
+            }
+            () = cancel.cancelled() => {}
+            () = tokio::time::sleep_until(deadline.into()) => cancel.cancel(),
+        }
+        match timeout(CLEANUP_TIMEOUT, result).await {
+            Ok(Ok(result)) => result,
+            _ => Err(error(
+                ToolErrorCode::Timeout,
+                "X11 capture exceeded its deadline",
+            )),
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -135,7 +188,7 @@ impl ComputerBackend for X11Backend {
         let (reply, mut result) = oneshot::channel();
         let deadline = Instant::now() + Duration::from_millis(request.timeout_ms);
         self.jobs
-            .try_send(Job {
+            .try_send(Job::Execute {
                 request,
                 cancel: cancel.clone(),
                 deadline,
@@ -259,20 +312,43 @@ impl Desktop {
     fn serve(&mut self, jobs: Receiver<Job>, mut history: History, shutdown: &CancellationToken) {
         while !shutdown.is_cancelled() {
             match jobs.recv_timeout(PUMP_INTERVAL) {
-                Ok(job) => {
-                    let result = Operation::new(&job.request, job.cancel.clone(), job.deadline)
-                        .run(self, &mut history);
+                Ok(Job::Execute {
+                    request,
+                    cancel,
+                    deadline,
+                    reply,
+                }) => {
+                    let result =
+                        Operation::new(&request, cancel.clone(), deadline).run(self, &mut history);
                     let needs_cleanup = result
                         .as_ref()
                         .is_err_and(|error| error.code != ToolErrorCode::StaleFrame)
-                        || job.cancel.is_cancelled();
+                        || cancel.is_cancelled();
                     let stopped = needs_cleanup && self.release_all_held_keys().is_err();
-                    let _ = job
-                        .reply
-                        .send(if stopped { Err(uncertain()) } else { result });
+                    let _ = reply.send(if stopped { Err(uncertain()) } else { result });
                     if stopped {
                         break;
                     }
+                }
+                Ok(Job::Capture {
+                    cancel,
+                    deadline,
+                    reply,
+                }) => {
+                    let result = if cancel.is_cancelled() {
+                        Err(error(ToolErrorCode::Cancelled, "X11 capture was cancelled"))
+                    } else if Instant::now() >= deadline {
+                        Err(error(
+                            ToolErrorCode::Timeout,
+                            "X11 capture exceeded its deadline",
+                        ))
+                    } else {
+                        self.capture_raw().map(|frame| {
+                            let frame_id = history.insert(Snapshot::new(frame.clone()));
+                            CapturedObserve { frame_id, frame }
+                        })
+                    };
+                    let _ = reply.send(result);
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
