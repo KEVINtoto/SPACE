@@ -392,6 +392,14 @@ async fn fixture_browser(endpoint: SocketAddrV4, staging: &Path, origins: &Path)
         .unwrap();
     *browser.connection.lock().await = Some(Arc::new(connection));
     browser
+        .egress()
+        .install(
+            "fixture".into(),
+            pplx_space_net_common::NetworkPolicy::deny_all(),
+        )
+        .await
+        .unwrap();
+    browser
 }
 
 async fn act(

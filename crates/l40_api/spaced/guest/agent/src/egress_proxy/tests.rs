@@ -101,12 +101,65 @@ async fn connect_is_revoked_on_both_sockets_before_policy_acknowledgement() {
 }
 
 #[tokio::test]
+async fn unsynced_proxy_denies_egress_and_reports_no_version() {
+    let canary = listener().await;
+    let target = canary.local_addr().unwrap();
+    let (proxy, proxy_address, shutdown, service) = proxy_for(format!("http://{target}")).await;
+    assert_eq!(proxy.policy_version(), None);
+    assert!(!proxy.writes_allowed());
+    assert_eq!(
+        require_synced_policy(&proxy).unwrap_err().code,
+        pplx_space_spaced_guest_ui_model::ToolErrorCode::PolicyDenied
+    );
+
+    let mut denied = request(
+        proxy_address,
+        format!("GET http://{target}/ HTTP/1.1\r\nHost: {target}\r\n\r\n"),
+    )
+    .await;
+    assert!(header(&mut denied).await.starts_with("HTTP/1.1 403 "));
+    assert!(canary.accept().now_or_never().is_none());
+
+    install_policy(&proxy, "one", true).await;
+    assert_eq!(proxy.policy_version().as_deref(), Some("one"));
+    assert!(proxy.writes_allowed());
+    require_synced_policy(&proxy).unwrap();
+
+    shutdown.cancel();
+    service.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn serve_rejects_non_loopback_bind() {
+    let proxy = EgressProxy::new("").unwrap();
+    let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
+    let error = proxy
+        .serve(listener, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[tokio::test]
+async fn chromium_proxy_binds_loopback_893() {
+    let address: SocketAddr = CHROMIUM_PROXY_ADDR.parse().unwrap();
+    assert_eq!(address, "127.0.0.1:893".parse().unwrap());
+    match bind_chromium_proxy().await {
+        Ok(listener) => assert_eq!(listener.local_addr().unwrap(), address),
+        // Unprivileged test processes cannot bind ports below 1024. The
+        // production binary receives cap_net_bind_service in a later step.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {}
+        Err(error) => panic!("bind chromium proxy: {error}"),
+    }
+}
+
+#[tokio::test]
 async fn http_preflight_uses_the_same_policy_and_forwards_only_to_the_exact_origin() {
     let canary = listener().await;
     let target = canary.local_addr().unwrap();
     let blocked = listener().await;
     let blocked_address = blocked.local_addr().unwrap();
-    let (mut proxy, proxy_address, shutdown, service) = proxy_for(format!("http://{target}")).await;
+    let (proxy, proxy_address, shutdown, service) = proxy_for(format!("http://{target}")).await;
     let options = format!(
         "OPTIONS http://{target}/canary HTTP/1.1\r\nHost: misleading.test\r\nProxy-Authorization: local-credential\r\nConnection: X-Hop\r\nX-Hop: hop-header\r\n\r\n"
     );
@@ -117,7 +170,7 @@ async fn http_preflight_uses_the_same_policy_and_forwards_only_to_the_exact_orig
             .starts_with("HTTP/1.1 403 ")
     );
     assert!(canary.accept().now_or_never().is_none());
-    install_policy(&mut proxy, "one", true).await;
+    install_policy(&proxy, "one", true).await;
     let mut browser = request(proxy_address, options).await;
     let (mut upstream, _) = timeout(Duration::from_secs(3), canary.accept())
         .await

@@ -33,11 +33,14 @@ use x11rb::{
     rust_connection::{DefaultStream, RustConnection},
 };
 
-use crate::{error, guest_error};
 use super::{
     CapturedObserve, ComputerBackend,
     capture::Operation,
     frame::{History, RawFrame, Snapshot},
+};
+use crate::{
+    egress_proxy::{EgressProxy, require_synced_policy},
+    error, guest_error,
 };
 
 const PUMP_INTERVAL: Duration = Duration::from_millis(10);
@@ -63,6 +66,7 @@ pub struct X11Backend {
     ready: Arc<AtomicBool>,
     shutdown: CancellationToken,
     stopped: CancellationToken,
+    egress: EgressProxy,
 }
 
 enum Job {
@@ -120,7 +124,13 @@ impl X11Backend {
             ready,
             shutdown,
             stopped,
+            egress: EgressProxy::new("")
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?,
         })
+    }
+
+    pub(crate) fn egress(&self) -> &EgressProxy {
+        &self.egress
     }
 
     pub async fn wait_stopped(&self) {
@@ -184,6 +194,7 @@ impl ComputerBackend for X11Backend {
         request: ComputerActionRequest,
         cancel: CancellationToken,
     ) -> Result<ComputerActionResponse, ToolError> {
+        require_synced_policy(&self.egress)?;
         let (reply, mut result) = oneshot::channel();
         let deadline = Instant::now() + Duration::from_millis(request.timeout_ms);
         self.jobs

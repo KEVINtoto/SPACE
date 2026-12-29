@@ -12,7 +12,7 @@ use std::{
 };
 
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Uri, header};
-use http_body_util::{BodyExt, Empty, Full};
+use http_body_util::{BodyExt, Empty};
 use hyper::{
     body::Incoming,
     service::service_fn,
@@ -20,7 +20,7 @@ use hyper::{
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use pplx_space_net_common::{EgressPolicyV1, NetworkPolicy};
-use pplx_space_spaced_guest_ui_model::{BrowserPolicy, ToolError, ToolErrorCode};
+use pplx_space_spaced_guest_ui_model::{ToolError, ToolErrorCode};
 use tokio::{
     io::{AsyncRead, AsyncWrite, copy_bidirectional},
     net::{TcpListener, TcpStream, lookup_host},
@@ -137,7 +137,7 @@ impl EgressProxy {
             return Err(PolicyInstallError::Invalid);
         }
 
-        let update = self.0.update.lock().await;
+        let _update = self.0.update.lock().await;
         let closing = {
             let mut state = self.state();
             if state

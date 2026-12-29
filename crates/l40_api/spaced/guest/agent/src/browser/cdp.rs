@@ -1,9 +1,9 @@
-mod input;
-mod session;
-mod transport;
-mod origins;
 mod download;
+mod input;
+mod origins;
+mod session;
 mod storage;
+mod transport;
 
 use std::{
     collections::HashMap,
@@ -22,8 +22,11 @@ use serde_json::{Value, json};
 use tokio::{sync::Mutex, time};
 use tokio_util::sync::CancellationToken;
 
-use crate::error;
 use super::BrowserBackend;
+use crate::{
+    egress_proxy::{EgressProxy, require_synced_policy},
+    error,
+};
 
 pub(crate) use self::{
     input::{HeldInputs, Interaction, Key, PageIdentity, Point, locate},
@@ -45,6 +48,7 @@ pub struct CdpBrowser {
     origins: OriginIndex,
     pub(crate) connection: Mutex<Option<Arc<Connection>>>,
     state: Mutex<BrowserState>,
+    egress: EgressProxy,
 }
 
 #[derive(Default)]
@@ -79,7 +83,17 @@ impl CdpBrowser {
             http,
             connection: Mutex::default(),
             state: Mutex::default(),
+            egress: EgressProxy::new("").map_err(|_| {
+                error(
+                    ToolErrorCode::GuestError,
+                    "could not initialize browser egress policy",
+                )
+            })?,
         })
+    }
+
+    pub(crate) fn egress(&self) -> &EgressProxy {
+        &self.egress
     }
 
     async fn connection(&self, cancel: &CancellationToken) -> Result<Arc<Connection>, ToolError> {
@@ -565,6 +579,7 @@ impl BrowserBackend for CdpBrowser {
         request: BrowserActionRequest,
         cancel: CancellationToken,
     ) -> Result<BrowserActionResponse, ToolError> {
+        require_synced_policy(&self.egress)?;
         self.run(request, &cancel).await
     }
 
