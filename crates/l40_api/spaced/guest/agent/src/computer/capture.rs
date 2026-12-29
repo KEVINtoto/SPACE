@@ -9,10 +9,9 @@ use pplx_space_spaced_guest_ui_model::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::{error, guest_error, invalid};
 use super::{
-    error,
     frame::{History, Snapshot, stale, target_points},
-    guest_error, invalid,
     x11::Desktop,
 };
 

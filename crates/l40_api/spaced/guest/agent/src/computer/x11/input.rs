@@ -16,7 +16,8 @@ use x11rb::{
 use xkeysym::{KeyCode, Keysym, key};
 
 use super::Desktop;
-use crate::computer::{capture::Operation, guest_error, invalid};
+use crate::computer::capture::Operation;
+use crate::{guest_error, invalid};
 
 const CLIPBOARD_RESTORE_GRACE_MS: u64 = 800;
 

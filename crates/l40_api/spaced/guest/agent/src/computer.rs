@@ -27,20 +27,3 @@ pub trait ComputerBackend: Send + Sync {
         cancel: CancellationToken,
     ) -> Result<ComputerActionResponse, ToolError>;
 }
-
-pub(crate) fn error(code: ToolErrorCode, message: &str) -> ToolError {
-    ToolError {
-        code,
-        message: message.to_owned(),
-        retryable: false,
-        details: Value::Null,
-    }
-}
-
-pub(crate) fn guest_error(_: impl std::fmt::Debug) -> ToolError {
-    error(ToolErrorCode::GuestError, "X11 operation failed")
-}
-
-pub(crate) fn invalid(message: &str) -> ToolError {
-    error(ToolErrorCode::InvalidInput, message)
-}

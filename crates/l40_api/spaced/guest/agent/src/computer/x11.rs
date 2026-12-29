@@ -33,12 +33,11 @@ use x11rb::{
     rust_connection::{DefaultStream, RustConnection},
 };
 
+use crate::{error, guest_error};
 use super::{
     CapturedObserve, ComputerBackend,
     capture::Operation,
-    error,
     frame::{History, RawFrame, Snapshot},
-    guest_error,
 };
 
 const PUMP_INTERVAL: Duration = Duration::from_millis(10);

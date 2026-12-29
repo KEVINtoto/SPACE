@@ -9,7 +9,7 @@ pub(crate) use pplx_space_spaced_guest_ui_model::{
     FrameFenceMode, FrameToken, Point, ToolError, ToolErrorCode,
 };
 
-use super::{error, guest_error};
+use crate::{error, guest_error};
 
 const THUMB_WIDTH: u32 = 160;
 const THUMB_HEIGHT: u32 = 100;
