@@ -17,9 +17,9 @@ pub use error::{ToolError, ToolErrorCode};
 pub use frame::FrameToken;
 pub use guest::{
     ActionOutcome, ActionReceipt, ActiveWindow, BRIDGE_MAX_BYTES, BROWSER_DOWNLOADS_DIR,
-    BrowserActionRequest, BrowserActionResponse, ComputerActionRequest, ComputerActionResponse,
-    ComputerFrame, ComputerResult, FrameBounds, GUEST_TOKEN_HEADER, MAX_CLIPBOARD_BYTES,
-    BrowserArtifact,
+    BrowserActionRequest, BrowserActionResponse, BrowserArtifact, BrowserPolicy,
+    ComputerActionRequest, ComputerActionResponse, ComputerFrame, ComputerResult, FrameBounds,
+    GUEST_TOKEN_HEADER, MAX_CLIPBOARD_BYTES,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

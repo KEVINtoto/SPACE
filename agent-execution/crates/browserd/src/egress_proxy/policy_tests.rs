@@ -1,19 +1,22 @@
 use std::net::IpAddr;
 
-use agent_space_client::network_policy::EgressPolicyV1;
+use agent_space_client::network_policy::{
+    EgressDefaultAction, EgressDestinationV1, EgressPolicyV1,
+};
 use http::{Method, Uri};
-use serde_json::json;
 
 use super::{Origin, allowed};
 
 #[test]
 fn a_domain_allow_requires_every_pinned_address_to_pass_hard_guards_and_deny_rules() {
-    let policy: EgressPolicyV1 = serde_json::from_value(json!({
-        "default_action": "deny",
-        "allow": [{"wildcard_domain": "*.example.test"}],
-        "deny": [{"ip": "1.1.1.1"}]
-    }))
-    .unwrap();
+    let policy = EgressPolicyV1 {
+        default_action: EgressDefaultAction::Deny,
+        allow: vec![
+            EgressDestinationV1::Domain("wildcard_domain".into()),
+            EgressDestinationV1::WildcardDomain("*.example.test".into()),
+        ],
+        deny: vec![EgressDestinationV1::Ip([1, 1, 1, 1].into())],
+    };
     let origin = Origin::request(
         &Method::GET,
         &"http://cdn.example.test/path".parse::<Uri>().unwrap(),

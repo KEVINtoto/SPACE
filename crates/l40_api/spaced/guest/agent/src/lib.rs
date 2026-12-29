@@ -2,6 +2,7 @@ mod actions;
 mod browser;
 mod computer;
 mod server;
+mod egress_proxy;
 
 use pplx_space_spaced_guest_ui_model::{ToolError, ToolErrorCode};
 use serde_json::Value;
