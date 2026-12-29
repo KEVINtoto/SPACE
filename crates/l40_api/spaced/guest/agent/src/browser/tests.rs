@@ -15,9 +15,11 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::browser::cdp::{CdpConfig, Connection};
+use crate::browser::cdp::{CdpBrowser, CdpConfig, Connection};
 
 use super::*;
+
+use super::BrowserBackend;
 
 fn browser() -> Arc<CdpBrowser> {
     Arc::new(
@@ -29,6 +31,27 @@ fn browser() -> Arc<CdpBrowser> {
         })
         .unwrap(),
     )
+}
+
+#[tokio::test]
+async fn browser_write_is_denied_until_policy_sync() {
+    let browser = browser();
+    let error = browser
+        .execute(
+            BrowserActionRequest {
+                action_id: Uuid::now_v7(),
+                boot_id: Uuid::now_v7(),
+                policy_version: "local".into(),
+                context_id: None,
+                page_id: None,
+                timeout_ms: 15_000,
+                action: BrowserAction::CreateContext { viewport: None },
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ToolErrorCode::PolicyDenied);
 }
 
 #[tokio::test]
@@ -194,5 +217,13 @@ async fn fixture_browser(endpoint: SocketAddrV4, staging: &Path, origins: &Path)
         .await
         .unwrap();
     *browser.connection.lock().await = Some(Arc::new(connection));
+    browser
+        .egress()
+        .install(
+            "fixture".into(),
+            pplx_space_net_common::NetworkPolicy::deny_all(),
+        )
+        .await
+        .unwrap();
     browser
 }

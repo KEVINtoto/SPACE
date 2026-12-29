@@ -102,7 +102,6 @@ impl Origin {
             EgressDestinationV1::Domain(_) | EgressDestinationV1::WildcardDomain(_) => {
                 self.matches_host(rule)
             }
-            _ => self.matches_host(rule),
         }
     }
 

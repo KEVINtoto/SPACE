@@ -65,6 +65,14 @@ async fn xvfb_fences_input_and_serves_clipboard_and_cancel_receipts() {
     let backend = Arc::new(
         X11Backend::spawn(display.clone(), xauthority.clone(), 701, shutdown.clone()).unwrap(),
     );
+    backend
+        .egress()
+        .install(
+            "fixture".into(),
+            pplx_space_net_common::NetworkPolicy::deny_all(),
+        )
+        .await
+        .unwrap();
     ready(&backend).await;
     let desktop = Desktop::connect(&LocalDisplay::parse(&display).unwrap(), &xauthority).unwrap();
     let window = desktop.conn.generate_id().unwrap();
@@ -183,6 +191,14 @@ async fn xvfb_fences_input_and_serves_clipboard_and_cancel_receipts() {
     execute(&backend, &write).await.expect("clipboard write");
     let reader_shutdown = CancellationToken::new();
     let reader = X11Backend::spawn(display, xauthority, 702, reader_shutdown.clone()).unwrap();
+    reader
+        .egress()
+        .install(
+            "fixture".into(),
+            pplx_space_net_common::NetworkPolicy::deny_all(),
+        )
+        .await
+        .unwrap();
     ready(&reader).await;
     let received = reader
         .execute(
