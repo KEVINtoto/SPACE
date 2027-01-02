@@ -265,6 +265,7 @@ impl EgressProxy {
 
 pub const CHROMIUM_PROXY_ADDR: &str = "127.0.0.1:893";
 
+#[cfg(test)]
 pub async fn bind_chromium_proxy() -> io::Result<TcpListener> {
     let listener = TcpListener::bind(CHROMIUM_PROXY_ADDR).await?;
     if !listener.local_addr()?.ip().is_loopback() {

@@ -9,11 +9,11 @@ use pplx_space_spaced_guest_ui_model::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{error, guest_error, invalid};
 use super::{
     frame::{History, Snapshot, stale, target_points},
     x11::Desktop,
 };
+use crate::{error, guest_error, invalid};
 
 const SETTLE_INTERVAL: Duration = Duration::from_millis(150);
 // Account for base64 expansion and the bounded JSON envelope.

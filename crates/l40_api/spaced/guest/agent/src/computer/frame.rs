@@ -27,7 +27,10 @@ pub(crate) struct RawFrame {
 impl RawFrame {
     fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
         let index = ((y * self.width + x) * 3) as usize;
-        self.rgb[index..index + 3].try_into().expect("RGB pixel")
+        self.rgb
+            .get(index..index + 3)
+            .and_then(|pixel| pixel.try_into().ok())
+            .expect("RGB pixel")
     }
 
     fn focus(&self) -> Option<(u32, FrameBounds)> {

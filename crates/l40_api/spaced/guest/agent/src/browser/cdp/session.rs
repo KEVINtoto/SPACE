@@ -32,7 +32,13 @@ pub(crate) async fn targets(
     let result = connection
         .call(None, "Target.getTargets", json!({}), cancel)
         .await?;
-    serde_json::from_value(result["targetInfos"].clone()).map_err(|_| CdpError::Response)
+    serde_json::from_value(
+        result
+            .get("targetInfos")
+            .unwrap_or(&serde_json::Value::Null)
+            .clone(),
+    )
+    .map_err(|_| CdpError::Response)
 }
 
 pub(crate) async fn live_contexts(
@@ -42,8 +48,13 @@ pub(crate) async fn live_contexts(
     let result = connection
         .call(None, "Target.getBrowserContexts", json!({}), cancel)
         .await?;
-    serde_json::from_value(result["browserContextIds"].clone())
-        .map_err(|_| CdpError::Response.into())
+    serde_json::from_value(
+        result
+            .get("browserContextIds")
+            .unwrap_or(&serde_json::Value::Null)
+            .clone(),
+    )
+    .map_err(|_| CdpError::Response.into())
 }
 
 pub(crate) async fn context_exists(
@@ -260,12 +271,21 @@ impl Page {
     }
 
     pub async fn frame_tree(&self, cancel: &CancellationToken) -> Result<Value, ToolError> {
-        Ok(self.call("Page.getFrameTree", json!({}), cancel).await?["frameTree"].clone())
+        Ok(self
+            .call("Page.getFrameTree", json!({}), cancel)
+            .await?
+            .get("frameTree")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null))
     }
 
     pub async fn locator_world(&self, cancel: &CancellationToken) -> Result<i64, ToolError> {
         let tree = self.frame_tree(cancel).await?;
-        let frame = tree["frame"]["id"].as_str().ok_or(CdpError::Response)?;
+        let frame = tree
+            .get("frame")
+            .and_then(|frame| frame.get("id"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or(CdpError::Response)?;
         let world = self
             .call(
                 "Page.createIsolatedWorld",
@@ -276,7 +296,9 @@ impl Page {
                 cancel,
             )
             .await?;
-        world["executionContextId"]
+        world
+            .get("executionContextId")
+            .unwrap_or(&serde_json::Value::Null)
             .as_i64()
             .ok_or_else(|| CdpError::Response.into())
     }
@@ -292,7 +314,11 @@ impl Page {
         let result = self
             .call("Page.navigate", json!({ "url": url }), cancel)
             .await?;
-        if let Some(message) = result["errorText"].as_str() {
+        if let Some(message) = result
+            .get("errorText")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_str()
+        {
             let denied = matches!(
                 message,
                 "net::ERR_BLOCKED_BY_CLIENT"
@@ -313,12 +339,21 @@ impl Page {
                 },
             ));
         }
-        if let Some(loader) = result["loaderId"].as_str() {
+        if let Some(loader) = result
+            .get("loaderId")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_str()
+        {
             while let Some(event) = next_event(&mut events, cancel).await? {
                 if event.session_id.as_deref() == Some(&self.session)
                     && event.method == "Page.lifecycleEvent"
-                    && event.params["loaderId"] == loader
-                    && event.params["name"] == "DOMContentLoaded"
+                    && event
+                        .params
+                        .get("loaderId")
+                        .and_then(serde_json::Value::as_str)
+                        == Some(loader)
+                    && event.params.get("name").and_then(serde_json::Value::as_str)
+                        == Some("DOMContentLoaded")
                 {
                     return Ok(());
                 }
@@ -332,18 +367,22 @@ impl Page {
         let result = self
             .call("Accessibility.getFullAXTree", json!({}), cancel)
             .await?;
-        let nodes = result["nodes"].as_array().ok_or(CdpError::Response)?;
+        let nodes = result
+            .get("nodes")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_array()
+            .ok_or(CdpError::Response)?;
         let ax: Vec<_> = nodes
             .iter()
-            .filter(|node| node["ignored"] == false)
+            .filter(|node| node.get("ignored") == Some(&serde_json::Value::Bool(false)))
             .take(1500)
             .map(|node| {
                 json!({
-                    "id": node["nodeId"],
-                    "parent_id": node["parentId"],
-                    "role": node["role"]["value"],
-                    "name": node["name"]["value"],
-                    "value": node["value"]["value"],
+                    "id": node.get("nodeId").unwrap_or(&serde_json::Value::Null),
+                    "parent_id": node.get("parentId").unwrap_or(&serde_json::Value::Null),
+                    "role": node.get("role").and_then(|role| role.get("value")).cloned().unwrap_or(serde_json::Value::Null),
+                    "name": node.get("name").and_then(|name| name.get("value")).cloned().unwrap_or(serde_json::Value::Null),
+                    "value": node.get("value").and_then(|value| value.get("value")).cloned().unwrap_or(serde_json::Value::Null),
                 })
             })
             .collect();
@@ -351,7 +390,7 @@ impl Page {
             "url": metadata.url,
             "title": metadata.title,
             "ax": ax,
-            "ax_truncated": nodes.iter().filter(|node| node["ignored"] == false).count() > ax.len()
+            "ax_truncated": nodes.iter().filter(|node| node.get("ignored") == Some(&serde_json::Value::Bool(false))).count() > ax.len()
         }))
     }
 
@@ -367,7 +406,13 @@ impl Page {
                 cancel,
             )
             .await?;
-        serde_json::from_value(value["targetInfo"].clone()).map_err(|_| CdpError::Response.into())
+        serde_json::from_value(
+            value
+                .get("targetInfo")
+                .unwrap_or(&serde_json::Value::Null)
+                .clone(),
+        )
+        .map_err(|_| CdpError::Response.into())
     }
 
     pub async fn screenshot(
@@ -380,20 +425,36 @@ impl Page {
             let layout = self
                 .call("Page.getLayoutMetrics", json!({}), cancel)
                 .await?;
-            let content = &layout["cssContentSize"];
-            let width = content["width"].as_f64().ok_or(CdpError::Response)?;
-            let height = content["height"].as_f64().ok_or(CdpError::Response)?;
+            let content = &layout
+                .get("cssContentSize")
+                .unwrap_or(&serde_json::Value::Null);
+            let width = content
+                .get("width")
+                .unwrap_or(&serde_json::Value::Null)
+                .as_f64()
+                .ok_or(CdpError::Response)?;
+            let height = content
+                .get("height")
+                .unwrap_or(&serde_json::Value::Null)
+                .as_f64()
+                .ok_or(CdpError::Response)?;
             if width * height > 16_000_000.0 || width <= 0.0 || height <= 0.0 {
                 return Err(error(
                     ToolErrorCode::QuotaExceeded,
                     "full-page screenshot exceeds available pixel budget",
                 ));
             }
-            params["clip"] =
-                json!({ "x": 0, "y": 0, "width": width, "height": height, "scale": 1 });
+            params.as_object_mut().expect("JSON object").insert(
+                "clip".into(),
+                json!({ "x": 0, "y": 0, "width": width, "height": height, "scale": 1 }),
+            );
         }
         let value = self.call("Page.captureScreenshot", params, cancel).await?;
-        let data = value["data"].as_str().ok_or(CdpError::Response)?;
+        let data = value
+            .get("data")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_str()
+            .ok_or(CdpError::Response)?;
         if data.len() > 15 * 1024 * 1024 {
             return Err(error(
                 ToolErrorCode::QuotaExceeded,
@@ -427,7 +488,10 @@ pub(crate) async fn evaluate_in_world(
         "userGesture": world.is_none()
     });
     if let Some(world) = world {
-        evaluation["contextId"] = json!(world);
+        evaluation
+            .as_object_mut()
+            .expect("JSON object")
+            .insert("contextId".into(), json!(world));
     }
     let value = page.call("Runtime.evaluate", evaluation, cancel).await?;
     if value.get("exceptionDetails").is_some() {
@@ -436,7 +500,11 @@ pub(crate) async fn evaluate_in_world(
             "browser JavaScript evaluation failed",
         ));
     }
-    Ok(value["result"]["value"].clone())
+    Ok(value
+        .get("result")
+        .and_then(|result| result.get("value"))
+        .cloned()
+        .unwrap_or(serde_json::Value::Null))
 }
 
 pub(crate) async fn next_event(
@@ -456,10 +524,20 @@ pub(crate) async fn next_event(
 
 pub(crate) fn child_frames(tree: &Value) -> BTreeSet<String> {
     fn visit(tree: &Value, ids: &mut BTreeSet<String>) {
-        if let Some(id) = tree["frame"]["id"].as_str() {
+        if let Some(id) = tree
+            .get("frame")
+            .and_then(|frame| frame.get("id"))
+            .and_then(serde_json::Value::as_str)
+        {
             ids.insert(id.into());
         }
-        for child in tree["childFrames"].as_array().into_iter().flatten() {
+        for child in tree
+            .get("childFrames")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             visit(child, ids);
         }
     }

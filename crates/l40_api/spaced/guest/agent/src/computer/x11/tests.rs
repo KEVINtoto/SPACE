@@ -300,7 +300,7 @@ async fn xvfb_fences_input_and_serves_clipboard_and_cancel_receipts() {
                         &[Rectangle {
                             x: 0,
                             y: 0,
-                            width: event.event_x as u16,
+                            width: event.event_x.cast_unsigned(),
                             height: 120,
                         }],
                     )

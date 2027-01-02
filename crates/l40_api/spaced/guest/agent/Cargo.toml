@@ -15,6 +15,7 @@ http.workspace = true
 hyper.workspace = true
 hyper-util = { workspace = true, features = ["tokio"] }
 jiff.workspace = true
+nix = { workspace = true, features = ["user"] }
 png.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rustix.workspace = true
@@ -27,6 +28,7 @@ tokio-stream = { workspace = true, features = ["net"] }
 tokio-tungstenite = { workspace = true, features = ["connect"] }
 tokio-util.workspace = true
 tonic.workspace = true
+tracing.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 x11rb.workspace = true
@@ -39,6 +41,7 @@ pplx-space-spaced-guest-ui-model = { workspace = true }
 
 [dev-dependencies]
 nix = { workspace = true, features = ["user"] }
+pplx-space-test-env = { workspace = true }
 tempfile = { workspace = true }
 tower = { workspace = true }
 

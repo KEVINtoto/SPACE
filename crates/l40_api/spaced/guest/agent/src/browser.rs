@@ -2,6 +2,7 @@ mod backend;
 mod cdp;
 
 pub use backend::BrowserBackend;
+pub use cdp::{CdpBrowser, CdpConfig};
 
 use std::sync::Arc;
 
@@ -12,30 +13,30 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::{browser::cdp::CdpBrowser, error};
+use crate::error;
 
-pub(crate) struct DefaultBrowserContext {
+pub struct DefaultBrowserContext {
     browser: Arc<CdpBrowser>,
     context_id: Mutex<Option<String>>,
 }
 
 impl DefaultBrowserContext {
-    pub(crate) fn new(browser: Arc<CdpBrowser>) -> Self {
+    pub fn new(browser: Arc<CdpBrowser>) -> Self {
         Self {
             browser,
             context_id: Mutex::new(None),
         }
     }
 
-    pub(crate) async fn current(&self) -> Option<String> {
+    pub async fn current(&self) -> Option<String> {
         self.context_id.lock().await.clone()
     }
 
-    pub(crate) async fn invalidate(&self) {
+    pub async fn invalidate(&self) {
         *self.context_id.lock().await = None;
     }
 
-    pub(crate) async fn ensure(&self, cancel: &CancellationToken) -> Result<String, ToolError> {
+    pub async fn ensure(&self, cancel: &CancellationToken) -> Result<String, ToolError> {
         let mut slot = self.context_id.lock().await;
         if let Some(context_id) = slot.clone() {
             let probe = self

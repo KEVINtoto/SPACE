@@ -296,6 +296,7 @@ members = [
   "crates/l50_app/openshell/driver/svc",
   "crates/l50_app/sbx/mgr/cli",
   "crates/l50_app/sbx/mgr/svc",
+  "crates/l50_app/spaced/guest/agent/svc",
   "crates/l50_app/spaced/guest/cli",
   "crates/l50_app/spaced/guest/svc",
   "crates/l50_app/spaced/guest/worker",

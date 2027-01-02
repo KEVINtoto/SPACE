@@ -1,7 +1,5 @@
 use async_trait::async_trait;
-use pplx_space_spaced_guest_ui_model::{
-    BrowserActionRequest, BrowserActionResponse, ToolError, ToolErrorCode,
-};
+use pplx_space_spaced_guest_ui_model::{BrowserActionRequest, BrowserActionResponse, ToolError};
 use tokio_util::sync::CancellationToken;
 
 #[async_trait]
@@ -15,18 +13,4 @@ pub trait BrowserBackend: Send + Sync {
     ) -> Result<BrowserActionResponse, ToolError>;
 
     async fn release_held_keys(&self) -> Result<(), ToolError>;
-}
-
-pub(crate) fn error(code: ToolErrorCode, message: &'static str) -> ToolError {
-    ToolError {
-        code,
-        message: message.into(),
-        retryable: matches!(
-            code,
-            ToolErrorCode::SandboxUnavailable
-                | ToolErrorCode::SessionExpired
-                | ToolErrorCode::Timeout
-        ),
-        details: serde_json::Value::Null,
-    }
 }

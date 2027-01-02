@@ -9844,6 +9844,7 @@ dependencies = [
  "pplx-space-net-common",
  "pplx-space-spaced-guest-protocol",
  "pplx-space-spaced-guest-ui-model",
+ "pplx-space-test-env",
  "reqwest",
  "rustix",
  "serde",
@@ -9857,10 +9858,23 @@ dependencies = [
  "tokio-util",
  "tonic",
  "tower",
+ "tracing",
  "url",
  "uuid",
  "x11rb",
  "xkeysym",
+]
+
+[[package]]
+name = "pplx-space-spaced-guest-agent-svc"
+version = "0.8.2"
+dependencies = [
+ "anyhow",
+ "clap",
+ "pplx-space-service-host",
+ "pplx-space-service-lifecycle",
+ "pplx-space-spaced-guest-agent",
+ "tokio",
 ]
 
 [[package]]
@@ -10072,7 +10086,6 @@ dependencies = [
 name = "pplx-space-spaced-guest-ui-model"
 version = "0.8.2"
 dependencies = [
- "base64 0.23.1",
  "schemars 1.2.2",
  "serde",
  "serde_json",

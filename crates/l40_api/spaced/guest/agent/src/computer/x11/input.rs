@@ -76,7 +76,11 @@ impl Desktop {
             .reply()
             .map_err(guest_error)?;
         for code in 8..=u8::MAX {
-            if keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0 {
+            if keymap
+                .keys
+                .get(usize::from(code / 8))
+                .is_some_and(|byte| byte & (1 << (code % 8)) != 0)
+            {
                 self.event(KEY_RELEASE_EVENT, code, 0, 0)?;
             }
         }

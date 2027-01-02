@@ -1,0 +1,29 @@
+[package]
+name = "pplx-space-spaced-guest-agent-svc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "space-agent"
+path = "src/main.rs"
+
+[features]
+default = []
+otel = ["pplx-space-service-host/otel"]
+datadog = ["otel", "pplx-space-service-host/datadog"]
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+
+pplx-space-service-host = { workspace = true }
+pplx-space-service-lifecycle = { workspace = true }
+pplx-space-spaced-guest-agent = { workspace = true }

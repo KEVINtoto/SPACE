@@ -62,13 +62,13 @@ pub(crate) async fn locate(
     );
     loop {
         let value = evaluate_in_world(page, &expression, true, Some(world), cancel).await?;
-        if value["error"] == "selector" {
+        if value.get("error").and_then(serde_json::Value::as_str) == Some("selector") {
             return Err(error(
                 ToolErrorCode::InvalidInput,
                 "invalid browser selector",
             ));
         }
-        if value["error"] == "selection" {
+        if value.get("error").and_then(serde_json::Value::as_str) == Some("selection") {
             return Err(error(
                 ToolErrorCode::InvalidInput,
                 "invalid values for the selected element",
@@ -169,7 +169,9 @@ impl Key {
             let base = "abcdefghijklmnopqrstuvwxyz1234567890-=[]\\;',./`";
             base.bytes().position(|key| key == *character).map_or_else(
                 || self.name.clone(),
-                |index| (shifted.as_bytes()[index] as char).to_string(),
+                |index| {
+                    (shifted.as_bytes().get(index).copied().unwrap_or(b'?') as char).to_string()
+                },
             )
         })
     }
@@ -188,7 +190,7 @@ fn physical_key(key: u8) -> (String, u32) {
         .position(|value| value == key)
         .or_else(|| shifted.bytes().position(|value| value == key))
     {
-        let digit = unshifted.as_bytes()[index];
+        let digit = unshifted.as_bytes().get(index).copied().unwrap_or(b'0');
         return (format!("Digit{}", digit as char), u32::from(digit));
     }
     let (name, code) = match key {

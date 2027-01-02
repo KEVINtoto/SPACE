@@ -2,30 +2,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{
-    ArtifactImport,
-    policy::{self, MAX_TIMEOUT_MS},
-};
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct RunBrowserInput {
-    pub call_id: Option<String>,
-    pub session_id: String,
-    /// Defaults to the isolated context for the Agent session.
-    pub context_id: Option<String>,
-    pub page_id: Option<String>,
-    #[serde(default)]
-    pub import_artifacts: Vec<ArtifactImport>,
-    #[serde(
-        default = "policy::default_timeout_ms",
-        deserialize_with = "policy::deserialize_timeout"
-    )]
-    #[schemars(range(min = 1, max = "MAX_TIMEOUT_MS"))]
-    pub timeout_ms: u64,
-    #[serde(flatten)]
-    pub action: BrowserAction,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum BrowserAction {

@@ -119,7 +119,9 @@ impl Connection {
             }
             let value: Value = serde_json::from_slice(&bytes).map_err(|_| CdpError::Response)?;
             let url = validate_websocket_url(
-                value["webSocketDebuggerUrl"]
+                value
+                    .get("webSocketDebuggerUrl")
+                    .unwrap_or(&serde_json::Value::Null)
                     .as_str()
                     .ok_or(CdpError::Response)?,
                 endpoint,
@@ -223,11 +225,15 @@ async fn drive_socket(
                 match message {
                     Some(Ok(Message::Text(text))) => {
                         let Ok(value) = serde_json::from_str::<Value>(&text) else { break };
-                        if let Some(response_id) = value["id"].as_u64() {
+                        if let Some(response_id) = value.get("id").unwrap_or(&serde_json::Value::Null).as_u64() {
                             if let Some(reply) = replies.remove(&response_id) {
                                 let response = if let Some(result) = value.get("result") {
                                     Ok(result.clone())
-                                } else if let Some(code) = value["error"]["code"].as_i64() {
+                                } else if let Some(code) = value
+                                    .get("error")
+                                    .and_then(|error| error.get("code"))
+                                    .and_then(serde_json::Value::as_i64)
+                                {
                                     Err(CdpError::Rejected(code))
                                 } else {
                                     Err(CdpError::Response)
@@ -274,15 +280,26 @@ async fn drive_socket(
 fn command_json(id: u64, session: Option<&str>, method: &str, params: Value) -> Value {
     let mut value = json!({ "id": id, "method": method, "params": params });
     if let Some(session) = session {
-        value["sessionId"] = json!(session);
+        value
+            .as_object_mut()
+            .expect("JSON object")
+            .insert("sessionId".into(), json!(session));
     }
     value
 }
 
 fn fetch_command(id: u64, event: &Event, synthetic: &SyntheticDocuments) -> Option<Value> {
     let session = event.session_id.as_deref()?;
-    let request_id = event.params["requestId"].as_str()?;
-    let url = event.params["request"]["url"].as_str()?;
+    let request_id = event
+        .params
+        .get("requestId")
+        .unwrap_or(&serde_json::Value::Null)
+        .as_str()?;
+    let url = event
+        .params
+        .get("request")
+        .and_then(|request| request.get("url"))
+        .and_then(serde_json::Value::as_str)?;
     let synthetic_match = synthetic
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -329,13 +346,15 @@ fn listener_owned(table: &str, endpoint: SocketAddrV4, uid: u32) -> bool {
     let mut matched = false;
     for line in table.lines().skip(1) {
         let fields: Vec<_> = line.split_ascii_whitespace().take(8).collect();
-        if fields.len() != 8 || fields[3] != "0A" {
+        if fields.len() != 8 || fields.get(3) != Some(&"0A") {
             continue;
         }
-        if fields[1] == wildcard || fields[1] == listen && fields[7].parse() != Ok(uid) {
+        let local = fields.get(1).copied().unwrap_or("");
+        let owner = fields.get(7).copied().unwrap_or("");
+        if local == wildcard || local == listen && owner.parse() != Ok(uid) {
             return false;
         }
-        matched |= fields[1] == listen;
+        matched |= local == listen;
     }
     matched
 }
