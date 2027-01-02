@@ -90,6 +90,18 @@ impl X11Backend {
         epoch: u64,
         shutdown: CancellationToken,
     ) -> io::Result<Self> {
+        let egress = EgressProxy::new("")
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+        Self::spawn_with_egress(display, authority, epoch, shutdown, egress)
+    }
+
+    pub fn spawn_with_egress(
+        display: String,
+        authority: PathBuf,
+        epoch: u64,
+        shutdown: CancellationToken,
+        egress: EgressProxy,
+    ) -> io::Result<Self> {
         let display = LocalDisplay::parse(&display)?;
         let (jobs, rx) = mpsc::sync_channel(1);
         let stopped = CancellationToken::new();
@@ -124,8 +136,7 @@ impl X11Backend {
             ready,
             shutdown,
             stopped,
-            egress: EgressProxy::new("")
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?,
+            egress,
         })
     }
 

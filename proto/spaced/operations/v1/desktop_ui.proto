@@ -42,4 +42,6 @@ message GetUiStatusResponse {
     uint64 desktop_generation = 2;
     uint32 policy_version = 3;
     bool ready = 4;
+    string boot_uuid = 5;
+    string policy_version_id = 6;
 }
