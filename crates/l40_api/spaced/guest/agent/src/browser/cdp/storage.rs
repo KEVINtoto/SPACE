@@ -53,7 +53,9 @@ pub(crate) async fn export(
             cancel,
         )
         .await?;
-    let cookies = cookies["cookies"]
+    let cookies = cookies
+        .get("cookies")
+        .unwrap_or(&serde_json::Value::Null)
         .as_array()
         .ok_or(CdpError::Response)?
         .clone();
@@ -141,7 +143,17 @@ pub(crate) async fn import(
 
 fn cookie_parameters(raw: &Value) -> Result<Value, ToolError> {
     let object = raw.as_object().ok_or_else(invalid_state)?;
-    if raw["name"].as_str().is_none() || raw["value"].as_str().is_none() {
+    if raw
+        .get("name")
+        .unwrap_or(&serde_json::Value::Null)
+        .as_str()
+        .is_none()
+        || raw
+            .get("value")
+            .unwrap_or(&serde_json::Value::Null)
+            .as_str()
+            .is_none()
+    {
         return Err(invalid_state());
     }
     let mut result = serde_json::Map::new();
@@ -164,7 +176,10 @@ fn cookie_parameters(raw: &Value) -> Result<Value, ToolError> {
             result.insert(field.into(), value.clone());
         }
     }
-    if let Some(expires) = raw["expires"].as_f64()
+    if let Some(expires) = raw
+        .get("expires")
+        .unwrap_or(&serde_json::Value::Null)
+        .as_f64()
         && expires > 0.0
     {
         result.insert("expires".into(), json!(expires));
@@ -211,7 +226,8 @@ async fn at_origin(
         ),
     )
     .await;
-    if !matches!(closed, Ok(Ok(ref value)) if value["success"] == true) {
+    if !matches!(closed, Ok(Ok(ref value)) if value.get("success") == Some(&serde_json::Value::Bool(true)))
+    {
         return Err(error(
             ToolErrorCode::OutcomeUnknown,
             "browser storage tab cleanup could not be confirmed",

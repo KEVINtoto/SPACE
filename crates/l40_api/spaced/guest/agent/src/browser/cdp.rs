@@ -59,6 +59,7 @@ struct BrowserState {
 }
 
 impl CdpBrowser {
+    #[cfg(test)]
     pub fn new(config: CdpConfig) -> Result<Self, ToolError> {
         let egress = EgressProxy::new("").map_err(|_| {
             error(
@@ -97,6 +98,7 @@ impl CdpBrowser {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn egress(&self) -> &EgressProxy {
         &self.egress
     }
@@ -346,7 +348,8 @@ impl CdpBrowser {
                 ),
             )
             .await;
-            if !matches!(closed, Ok(Ok(ref value)) if value["success"] == true) {
+            if !matches!(closed, Ok(Ok(ref value)) if value.get("success") == Some(&serde_json::Value::Bool(true)))
+            {
                 return Err(error(
                     ToolErrorCode::OutcomeUnknown,
                     "browser tab cleanup could not be confirmed",
@@ -445,9 +448,21 @@ impl CdpBrowser {
                     let viewport = page
                         .call("Page.getLayoutMetrics", json!({}), cancel)
                         .await?;
-                    let view = &viewport["cssVisualViewport"];
-                    let x = view["clientWidth"].as_f64().ok_or(CdpError::Response)? / 2.0;
-                    let y = view["clientHeight"].as_f64().ok_or(CdpError::Response)? / 2.0;
+                    let view = &viewport
+                        .get("cssVisualViewport")
+                        .unwrap_or(&serde_json::Value::Null);
+                    let x = view
+                        .get("clientWidth")
+                        .unwrap_or(&serde_json::Value::Null)
+                        .as_f64()
+                        .ok_or(CdpError::Response)?
+                        / 2.0;
+                    let y = view
+                        .get("clientHeight")
+                        .unwrap_or(&serde_json::Value::Null)
+                        .as_f64()
+                        .ok_or(CdpError::Response)?
+                        / 2.0;
                     Point::new(x, y)
                 };
                 state.inputs.scroll(page, point, dx, dy, cancel).await?;

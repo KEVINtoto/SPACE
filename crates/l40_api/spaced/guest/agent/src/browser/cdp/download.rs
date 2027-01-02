@@ -81,26 +81,26 @@ pub(crate) async fn capture(
                     let Some(event) = event? else { continue };
                     match event.method.as_str() {
                         "Browser.downloadWillBegin" => {
-                            let Some(frame) = event.params["frameId"].as_str() else { continue };
+                            let Some(frame) = event.params.get("frameId").unwrap_or(&serde_json::Value::Null).as_str() else { continue };
                             if !frames.contains(frame) { continue; }
-                            let Some(id) = event.params["guid"].as_str().and_then(file_id) else {
+                            let Some(id) = event.params.get("guid").unwrap_or(&serde_json::Value::Null).as_str().and_then(file_id) else {
                                 return Err(CdpError::Response.into());
                             };
                             if download.is_some() {
                                 cancel_download(page, &directory, &id).await?;
                                 continue;
                             }
-                            let filename = display_name(event.params["suggestedFilename"].as_str());
+                            let filename = display_name(event.params.get("suggestedFilename").unwrap_or(&serde_json::Value::Null).as_str());
                             download = Some((id, filename));
                         }
                         "Browser.downloadProgress" => {
                             let Some((id, name)) = download.as_ref() else { continue };
-                            if event.params["guid"] != id.as_str() { continue; }
-                            if event.params["receivedBytes"].as_f64().unwrap_or_default() > MAX_FILE as f64
-                                || event.params["totalBytes"].as_f64().unwrap_or_default() > MAX_FILE as f64 {
+                            if event.params.get("guid").unwrap_or(&serde_json::Value::Null) != id.as_str() { continue; }
+                            if event.params.get("receivedBytes").unwrap_or(&serde_json::Value::Null).as_f64().unwrap_or_default() > MAX_FILE as f64
+                                || event.params.get("totalBytes").unwrap_or(&serde_json::Value::Null).as_f64().unwrap_or_default() > MAX_FILE as f64 {
                                 return Err(download_quota());
                             }
-                            match event.params["state"].as_str() {
+                            match event.params.get("state").unwrap_or(&serde_json::Value::Null).as_str() {
                                 Some("completed") => {
                                     verify_download(&directory, id, cancel).await?;
                                     return Ok(BrowserArtifact::Download { file_id: id.clone(), name: name.clone() });
@@ -131,10 +131,18 @@ pub(crate) async fn capture(
         // This context accepts downloads only while the capture is active.
         while let Ok(event) = events.try_recv() {
             if event.method == "Browser.downloadWillBegin"
-                && event.params["frameId"]
+                && event
+                    .params
+                    .get("frameId")
+                    .unwrap_or(&serde_json::Value::Null)
                     .as_str()
                     .is_some_and(|frame| frames.contains(frame))
-                && let Some(id) = event.params["guid"].as_str().and_then(file_id)
+                && let Some(id) = event
+                    .params
+                    .get("guid")
+                    .unwrap_or(&serde_json::Value::Null)
+                    .as_str()
+                    .and_then(file_id)
             {
                 cancel_download(page, &directory, &id).await?;
             }

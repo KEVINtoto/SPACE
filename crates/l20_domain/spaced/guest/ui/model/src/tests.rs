@@ -24,7 +24,7 @@ fn generation_is_a_number() {
     assert_eq!(serde_json::to_string(&generation).unwrap(), "12");
     let back: DesktopGeneration = serde_json::from_str("12").unwrap();
     assert_eq!(back.get(), 12);
-    assert!(serde_json::from_str::<DesktopGeneration>("-1").is_err())
+    serde_json::from_str::<DesktopGeneration>("-1").unwrap_err();
 }
 
 #[test]

@@ -400,7 +400,11 @@ impl Desktop {
                 notify.window,
                 notify.atom,
                 transfer.target,
-                &transfer.data.as_bytes()[transfer.offset..end],
+                transfer
+                    .data
+                    .as_bytes()
+                    .get(transfer.offset..end)
+                    .ok_or_else(|| guest_error("clipboard transfer range is invalid"))?,
             )
             .map_err(guest_error)?
             .check()

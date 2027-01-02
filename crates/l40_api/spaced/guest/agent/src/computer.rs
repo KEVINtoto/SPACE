@@ -1,13 +1,12 @@
-use pplx_space_spaced_guest_ui_model::{
-    ComputerActionRequest, ComputerActionResponse, ToolError, ToolErrorCode,
-};
-use serde_json::Value;
+use pplx_space_spaced_guest_ui_model::{ComputerActionRequest, ComputerActionResponse, ToolError};
 use tokio_util::sync::CancellationToken;
 
 mod capture;
 mod frame;
 mod x11;
-pub(crate) use frame::{ActiveWindow, FrameBounds, FrameToken, History, RawFrame, Snapshot};
+#[cfg(test)]
+pub(crate) use frame::{ActiveWindow, FrameBounds, History, Snapshot};
+pub(crate) use frame::{FrameToken, RawFrame};
 pub(crate) use x11::X11Backend;
 
 /// One ObserveUi capture: a history token plus the raw RGB frame.

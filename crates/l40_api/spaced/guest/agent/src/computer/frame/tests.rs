@@ -93,5 +93,5 @@ fn raw_png_matches_legacy_encoding() {
     let png = raw.encode_png(4 * 1024 * 1024).unwrap();
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert_eq!(raw.encode_png(png.len()).unwrap(), png);
-    assert!(raw.encode_png(png.len() - 1).is_err());
+    raw.encode_png(png.len() - 1).unwrap_err();
 }

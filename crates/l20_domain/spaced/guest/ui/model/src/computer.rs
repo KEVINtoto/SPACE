@@ -1,38 +1,5 @@
-use std::{fmt, str::FromStr};
-
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::{FrameToken, policy::{self, MAX_TIMEOUT_MS}};
-
-
-
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RunComputerInput {
-    pub call_id: Option<String>,
-    pub session_id: String,
-    /// Required for input actions when the frame fence is smart or strict.
-    pub expected_frame_id: Option<FrameToken>,
-    #[serde(default)]
-    pub frame_fence: FrameFenceMode,
-    #[serde(default)]
-    pub capture: FrameCaptureOptions,
-    /// Default 1500 ms for the capture modes that wait for a stable frame.
-    pub settle_timeout_ms: Option<u64>,
-    /// Sampling interval for keyframes.
-    pub interval_ms: Option<u64>,
-    /// Default 5 frames for keyframe capture.
-    pub max_frames: Option<u32>,
-    #[serde(
-        default = "policy::default_timeout_ms",
-        deserialize_with = "policy::deserialize_timeout"
-    )]
-    #[schemars(range(min = 1, max = "MAX_TIMEOUT_MS"))]
-    pub timeout_ms: u64,
-    #[serde(flatten)]
-    pub action: ComputerAction,
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

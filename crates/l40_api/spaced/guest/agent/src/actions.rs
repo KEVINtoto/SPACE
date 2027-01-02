@@ -30,7 +30,7 @@ pub enum Outcome {
     Succeeded,
     Failed(FailureCode),
     Cancelled,
-    OutcomeUnknown,
+    Unknown,
     NotFound,
 }
 
@@ -135,7 +135,7 @@ impl Actions {
             .take()
             .expect("only the active action can finish");
         debug_assert_eq!(running.id, id);
-        if receipt.outcome == Outcome::OutcomeUnknown {
+        if receipt.outcome == Outcome::Unknown {
             self.unconfirmed = Some((id, receipt.clone()));
         }
         self.remember(id, receipt.clone());

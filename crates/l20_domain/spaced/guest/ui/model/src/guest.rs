@@ -9,46 +9,8 @@ use crate::{
 };
 
 pub const GUEST_TOKEN_HEADER: &str = "x-agent-guest-token";
-pub const GUEST_TOKEN_FILE: &str = "/run/agentui/guest.token";
-pub const BRIDGE_REQUEST_DIR: &str = "/run/agentui/req";
-pub const BRIDGE_RESPONSE_DIR: &str = "/run/agentui/resp";
-pub const BRIDGE_INLINE_BYTES: usize = 64 * 1024;
 pub const BRIDGE_MAX_BYTES: usize = 16 * 1024 * 1024;
 pub const BROWSER_DOWNLOADS_DIR: &str = "/var/lib/agentbrowser/downloads";
-pub const BROWSER_UPLOADS_DIR: &str = "/var/lib/agentbrowser/uploads";
-
-#[derive(Clone, Copy)]
-pub enum BridgeFileKind {
-    Request,
-    Response,
-}
-
-pub fn bridge_file_id(path: &str, kind: BridgeFileKind) -> Option<Uuid> {
-    let (directory, prefix) = match kind {
-        BridgeFileKind::Request => (BRIDGE_REQUEST_DIR, "req_"),
-        BridgeFileKind::Response => (BRIDGE_RESPONSE_DIR, "resp_"),
-    };
-    let name = path
-        .strip_prefix(directory)?
-        .strip_prefix('/')?
-        .strip_prefix(prefix)?
-        .strip_suffix(".json")?;
-    let id: Uuid = name.parse().ok()?;
-    (id.get_version_num() == 7 && name == id.to_string()).then_some(id)
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct BridgeReply {
-    pub status_code: u16,
-    pub body: Value,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct BridgeFile {
-    pub response_file: String,
-    pub sha256: String,
-    pub size_bytes: usize,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserActionRequest {
@@ -91,13 +53,6 @@ pub enum ActionOutcome<T = BrowserActionResponse> {
     Succeeded { response: T },
     Failed { error: ToolError },
     NotFound,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuthState {
-    pub ok: bool,
-    pub policy_version: Option<String>,
-    pub boot_id: Uuid,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

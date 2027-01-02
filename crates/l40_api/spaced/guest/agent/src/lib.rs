@@ -1,8 +1,18 @@
 mod actions;
 mod browser;
 mod computer;
-mod server;
 mod egress_proxy;
+mod run;
+mod server;
+
+pub use actions::{Cancellation, ReceiptLookup, RegistryError};
+pub use browser::{CdpBrowser, CdpConfig, DefaultBrowserContext};
+pub use egress_proxy::PolicyInstallError;
+pub use run::{
+    AgentUiRunConfig, AgentUiRunError, PRODUCTION_ALLOWED_UID, PRODUCTION_SOCKET_PATH,
+    parse_cdp_endpoint, run,
+};
+pub use server::AgentUiService;
 
 use pplx_space_spaced_guest_ui_model::{ToolError, ToolErrorCode};
 use serde_json::Value;

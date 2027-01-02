@@ -1,7 +1,3 @@
-use pplx_space_spaced_guest_ui_model::ToolErrorCode;
-
-use crate::browser::cdp::{CdpBrowser, CdpConfig};
-
 use super::*;
 
 #[test]
@@ -23,14 +19,13 @@ fn discovery_requires_the_chromium_uid_and_exact_loopback_endpoint() {
         endpoint,
         1003
     ));
-    assert!(
-        validate_websocket_url("ws://127.0.0.1:9222/devtools/browser/123-abc", endpoint).is_ok()
-    );
+    validate_websocket_url("ws://127.0.0.1:9222/devtools/browser/123-abc", endpoint)
+        .expect("loopback websocket URL");
     for url in [
         "ws://127.0.0.1:9223/devtools/browser/123-abc",
         "ws://127.0.0.1:9222/devtools/page/123-abc",
         "ws://example.test:9222/devtools/browser/123-abc",
     ] {
-        assert!(validate_websocket_url(url, endpoint).is_err());
+        validate_websocket_url(url, endpoint).expect_err(url);
     }
 }

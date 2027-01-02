@@ -1888,6 +1888,13 @@
       "label": "@crates//:pkg-config-0.3.34"
     },
     {
+      "name": "png",
+      "label": "@crates//:png-0.18.1",
+      "aliases": [
+        "@crates//:png"
+      ]
+    },
+    {
       "name": "polyval",
       "label": "@crates//:polyval-0.7.3"
     },
@@ -3283,8 +3290,22 @@
       ]
     },
     {
+      "name": "x11rb",
+      "label": "@crates//:x11rb-0.13.2",
+      "aliases": [
+        "@crates//:x11rb"
+      ]
+    },
+    {
       "name": "xattr",
       "label": "@crates//:xattr-1.7.0"
+    },
+    {
+      "name": "xkeysym",
+      "label": "@crates//:xkeysym-0.2.1",
+      "aliases": [
+        "@crates//:xkeysym"
+      ]
     },
     {
       "name": "xmlparser",

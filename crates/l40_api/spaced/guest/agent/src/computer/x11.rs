@@ -84,6 +84,7 @@ enum Job {
 }
 
 impl X11Backend {
+    #[cfg(test)]
     pub fn spawn(
         display: String,
         authority: PathBuf,
@@ -140,6 +141,7 @@ impl X11Backend {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn egress(&self) -> &EgressProxy {
         &self.egress
     }
@@ -314,7 +316,12 @@ impl Desktop {
             .map_err(guest_error)?
             .reply()
             .map_err(guest_error)?;
-        let root = conn.setup().roots[screen].root;
+        let root = conn
+            .setup()
+            .roots
+            .get(screen)
+            .ok_or_else(|| guest_error("X11 screen is unavailable"))?
+            .root;
         let atoms = Atoms::new(&conn)
             .map_err(guest_error)?
             .reply()
@@ -419,7 +426,10 @@ impl Desktop {
             .iter()
             .find(|format| format.depth == image.depth)
             .ok_or_else(|| guest_error("unknown X11 pixel format"))?;
-        let visual = setup.roots[self.screen]
+        let visual = setup
+            .roots
+            .get(self.screen)
+            .ok_or_else(|| guest_error("X11 screen is unavailable"))?
             .allowed_depths
             .iter()
             .flat_map(|depth| &depth.visuals)
@@ -447,10 +457,16 @@ impl Desktop {
             for pixel in row.chunks_exact(bytes).take(width as usize) {
                 let mut value = [0; 4];
                 let value = if setup.image_byte_order == ImageOrder::LSB_FIRST {
-                    value[..bytes].copy_from_slice(pixel);
+                    value
+                        .get_mut(..bytes)
+                        .ok_or_else(|| guest_error("unsupported X11 pixel packing"))?
+                        .copy_from_slice(pixel);
                     u32::from_le_bytes(value)
                 } else {
-                    value[4 - bytes..].copy_from_slice(pixel);
+                    value
+                        .get_mut(4 - bytes..)
+                        .ok_or_else(|| guest_error("unsupported X11 pixel packing"))?
+                        .copy_from_slice(pixel);
                     u32::from_be_bytes(value)
                 };
                 rgb.extend(channels.map(|(mask, shift, max)| {

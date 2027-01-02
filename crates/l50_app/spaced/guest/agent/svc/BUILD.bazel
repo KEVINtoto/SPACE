@@ -1,0 +1,18 @@
+load("//bazel:rust.bzl", "space_rust_binary")
+
+space_rust_binary(
+    name = "space_agent",
+    srcs = ["src/main.rs"],
+    crate_name = "space_agent",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/l10_foundation/service/lifecycle:lib",
+        "//crates/l40_api/service/host:lib",
+        "//crates/l40_api/spaced/guest/agent:lib",
+        "@crates//:anyhow-1.0.104",
+        "@crates//:clap-4.6.7",
+        "@crates//:tokio-1.53.3",
+    ],
+)

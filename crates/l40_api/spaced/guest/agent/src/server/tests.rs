@@ -32,7 +32,7 @@ use super::*;
 use crate::{
     actions::{Cancellation, ReceiptLookup},
     browser::BrowserBackend,
-    computer::{ActiveWindow, ComputerBackend, FrameBounds, RawFrame, X11Backend},
+    computer::{ActiveWindow, ComputerBackend, FrameBounds, History, RawFrame, X11Backend},
     egress_proxy::EgressProxy,
 };
 
@@ -674,4 +674,75 @@ async fn cancel_does_not_take_the_desktop_lock() {
     assert_eq!(outcome.code, ToolErrorCode::Cancelled);
     assert_eq!(shared.entered.load(Ordering::SeqCst), 1);
     assert_eq!(shared.active.load(Ordering::SeqCst), 0);
+}
+
+async fn serve_static(
+    allowed_uid: u32,
+) -> (
+    tempfile::TempDir,
+    PathBuf,
+    CancellationToken,
+    tokio::task::JoinHandle<Result<(), tonic::transport::Error>>,
+) {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let socket_path = directory.path().join("agent-ui.sock");
+    let service = AgentUiService::with_static_frame(frame(false, false, 1), allowed_uid);
+    let listener = tokio::net::UnixListener::bind(&socket_path).expect("bind temp UDS");
+    let shutdown = CancellationToken::new();
+    let server = tokio::spawn(serve_unix(listener, service, shutdown.clone()));
+    (directory, socket_path, shutdown, server)
+}
+
+async fn stop_server(
+    shutdown: CancellationToken,
+    server: tokio::task::JoinHandle<Result<(), tonic::transport::Error>>,
+) {
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server task ends")
+        .expect("server join")
+        .expect("server serve");
+}
+
+#[tokio::test]
+async fn current_uid_can_read_status_over_temp_uds() {
+    let (_directory, socket_path, shutdown, server) = serve_static(current_uid()).await;
+    let mut client = connect_uds(socket_path).await;
+    client
+        .get_ui_status(GetUiStatusRequest {})
+        .await
+        .expect("current uid is allowed");
+    stop_server(shutdown, server).await;
+}
+
+#[tokio::test]
+async fn mismatched_peer_uid_is_denied() {
+    let denied_uid = current_uid().saturating_add(1);
+    let (_directory, socket_path, shutdown, server) = serve_static(denied_uid).await;
+    let mut client = connect_uds(socket_path).await;
+    let error = client
+        .get_ui_status(GetUiStatusRequest {})
+        .await
+        .expect_err("mismatched uid must fail");
+    assert_eq!(error.code(), tonic::Code::PermissionDenied);
+    stop_server(shutdown, server).await;
+}
+
+#[tokio::test]
+async fn production_peer_policy_rejects_a_non_root_caller() {
+    if !pplx_space_test_env::unprivileged_or_skip(
+        "prove a non-root peer cannot call the root-only UI socket",
+    ) {
+        return;
+    }
+    let (_directory, socket_path, shutdown, server) =
+        serve_static(crate::PRODUCTION_ALLOWED_UID).await;
+    let mut client = connect_uds(socket_path).await;
+    let error = client
+        .get_ui_status(GetUiStatusRequest {})
+        .await
+        .expect_err("non-root peer must fail when only uid 0 is allowed");
+    assert_eq!(error.code(), tonic::Code::PermissionDenied);
+    stop_server(shutdown, server).await;
 }
