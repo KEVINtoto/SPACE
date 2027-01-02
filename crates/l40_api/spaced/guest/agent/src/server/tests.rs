@@ -1,20 +1,40 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
+use pplx_space_net_common::NetworkPolicy;
 use pplx_space_spaced_guest_protocol::{
     proto::{
         bridge_guest::desktop_ui_client::DesktopUiClient,
-        operations::{ObserveUiRequest, UiFrameHeader, UiSource, observe_ui_part},
+        operations::{
+            GetUiStatusRequest, ObserveUiRequest, UiFrameHeader, UiSource, observe_ui_part,
+        },
     },
     ui_frame,
 };
-use pplx_space_spaced_guest_ui_model::FrameToken;
+use pplx_space_spaced_guest_ui_model::{
+    BrowserAction, BrowserActionRequest, BrowserActionResponse, ComputerAction,
+    ComputerActionRequest, ComputerActionResponse, ComputerResult, FrameCaptureOptions,
+    FrameFenceMode, FrameToken, MouseButton, ToolError, ToolErrorCode,
+};
 use sha2::{Digest, Sha256};
-use tokio::net::UnixStream;
+use tokio::{net::UnixStream, sync::Notify};
 use tokio_util::sync::CancellationToken;
 use tonic::transport::{Channel, Endpoint};
+use uuid::Uuid;
 
 use super::*;
-use crate::computer::{ActiveWindow, ComputerBackend, FrameBounds, RawFrame, X11Backend};
+use crate::{
+    actions::{Cancellation, ReceiptLookup},
+    browser::BrowserBackend,
+    computer::{ActiveWindow, ComputerBackend, FrameBounds, RawFrame, X11Backend},
+    egress_proxy::EgressProxy,
+};
 
 fn frame(target: bool, remote: bool, window: u32) -> RawFrame {
     let width = 200;
@@ -264,4 +284,394 @@ async fn observe_x11_frame_over_temp_uds() {
         .expect("server join")
         .expect("server serve");
     drop(directory);
+}
+
+#[derive(Default)]
+struct BackendTrace {
+    entered: AtomicUsize,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
+    release: Notify,
+}
+
+impl BackendTrace {
+    fn enter(&self) {
+        self.entered.fetch_add(1, Ordering::SeqCst);
+        let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_active.fetch_max(now, Ordering::SeqCst);
+    }
+
+    fn leave(&self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct FakeComputer {
+    trace: Arc<BackendTrace>,
+    hold: bool,
+}
+
+struct FakeBrowser {
+    trace: Arc<BackendTrace>,
+    hold: bool,
+}
+
+#[async_trait::async_trait]
+impl ComputerBackend for FakeComputer {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        _request: ComputerActionRequest,
+        cancel: CancellationToken,
+    ) -> Result<ComputerActionResponse, ToolError> {
+        let released = self.trace.release.notified();
+        tokio::pin!(released);
+        released.as_mut().enable();
+        self.trace.enter();
+        if self.hold {
+            tokio::select! {
+                _ = released => {}
+                _ = cancel.cancelled() => {
+                    self.trace.leave();
+                    return Err(crate::error(ToolErrorCode::Cancelled, "cancelled"));
+                }
+            }
+        }
+        self.trace.leave();
+        Ok(ComputerActionResponse {
+            result: ComputerResult::default(),
+            frames: Vec::new(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl BrowserBackend for FakeBrowser {
+    async fn health(&self) -> Result<(), ToolError> {
+        Ok(())
+    }
+
+    async fn execute(
+        &self,
+        _request: BrowserActionRequest,
+        cancel: CancellationToken,
+    ) -> Result<BrowserActionResponse, ToolError> {
+        let released = self.trace.release.notified();
+        tokio::pin!(released);
+        released.as_mut().enable();
+        self.trace.enter();
+        if self.hold {
+            tokio::select! {
+                _ = released => {}
+                _ = cancel.cancelled() => {
+                    self.trace.leave();
+                    return Err(crate::error(ToolErrorCode::Cancelled, "cancelled"));
+                }
+            }
+        }
+        self.trace.leave();
+        Ok(BrowserActionResponse {
+            context_id: None,
+            page_id: None,
+            result: serde_json::Value::Null,
+            artifacts: Vec::new(),
+        })
+    }
+
+    async fn release_held_keys(&self) -> Result<(), ToolError> {
+        Ok(())
+    }
+}
+
+fn computer_click(boot_id: Uuid) -> ComputerActionRequest {
+    ComputerActionRequest {
+        action_id: Uuid::now_v7(),
+        boot_id,
+        expected_frame_id: None,
+        frame_fence: FrameFenceMode::None,
+        capture: FrameCaptureOptions::None,
+        settle_timeout_ms: 1500,
+        interval_ms: 100,
+        max_frames: 5,
+        max_frame_bytes: 1024 * 1024,
+        timeout_ms: 4500,
+        action: ComputerAction::Click {
+            x: 1,
+            y: 1,
+            button: MouseButton::Left,
+        },
+    }
+}
+
+fn browser_click(boot_id: Uuid) -> BrowserActionRequest {
+    BrowserActionRequest {
+        action_id: Uuid::now_v7(),
+        boot_id,
+        policy_version: "one".into(),
+        context_id: None,
+        page_id: None,
+        timeout_ms: 15_000,
+        action: BrowserAction::Click {
+            selector: "#submit".into(),
+        },
+    }
+}
+
+fn service_with_backends(
+    computer: Arc<dyn ComputerBackend>,
+    browser: Arc<dyn BrowserBackend>,
+    egress: EgressProxy,
+) -> AgentUiService {
+    AgentUiService::new(
+        ObserveBackend::Synthetic(Box::new(SyntheticDesktop {
+            frame: Mutex::new(frame(false, false, 1)),
+            history: Mutex::new(History::new(SYNTHETIC_EPOCH)),
+        })),
+        computer,
+        browser,
+        None,
+        egress,
+        current_uid(),
+    )
+}
+
+async fn wait_entered(trace: &BackendTrace, count: usize) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if trace.entered.load(Ordering::SeqCst) >= count {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("backend entered");
+}
+
+#[tokio::test]
+async fn reconnect_keeps_the_same_boot_id() {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let socket_path = directory.path().join("agent-ui.sock");
+    let egress = EgressProxy::new("").unwrap();
+    let service = service_with_backends(
+        Arc::new(FakeComputer {
+            trace: Arc::new(BackendTrace::default()),
+            hold: false,
+        }),
+        Arc::new(FakeBrowser {
+            trace: Arc::new(BackendTrace::default()),
+            hold: false,
+        }),
+        egress,
+    );
+    let boot = service.boot_id();
+    assert!(!boot.is_nil());
+    assert!(!service.has_default_browser_context());
+
+    let listener = tokio::net::UnixListener::bind(&socket_path).expect("bind temp UDS");
+    let shutdown = CancellationToken::new();
+    let server = tokio::spawn(serve_unix(listener, service.clone(), shutdown.clone()));
+
+    let mut first = connect_uds(socket_path.clone()).await;
+    let first_status = first
+        .get_ui_status(GetUiStatusRequest {})
+        .await
+        .expect("first status")
+        .into_inner();
+    drop(first);
+
+    let mut second = connect_uds(socket_path).await;
+    let second_status = second
+        .get_ui_status(GetUiStatusRequest {})
+        .await
+        .expect("second status")
+        .into_inner();
+
+    assert_eq!(first_status.boot_uuid, boot.to_string());
+    assert_eq!(second_status.boot_uuid, first_status.boot_uuid);
+    assert!(!first_status.boot_uuid.is_empty());
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server task ends")
+        .expect("server join")
+        .expect("server serve");
+}
+
+#[tokio::test]
+async fn writes_stay_denied_until_shared_policy_is_installed() {
+    let computer_trace = Arc::new(BackendTrace::default());
+    let browser_trace = Arc::new(BackendTrace::default());
+    let egress = EgressProxy::new("").unwrap();
+    let service = service_with_backends(
+        Arc::new(FakeComputer {
+            trace: Arc::clone(&computer_trace),
+            hold: false,
+        }),
+        Arc::new(FakeBrowser {
+            trace: Arc::clone(&browser_trace),
+            hold: false,
+        }),
+        egress,
+    );
+    let shutdown = CancellationToken::new();
+    let boot = service.boot_id();
+    assert!(service.egress().policy_version().is_none());
+
+    let computer = service
+        .execute_computer(computer_click(boot), &shutdown)
+        .await
+        .unwrap_err();
+    let browser = service
+        .execute_browser(browser_click(boot), &shutdown)
+        .await
+        .unwrap_err();
+    assert_eq!(computer.code, ToolErrorCode::PolicyDenied);
+    assert_eq!(browser.code, ToolErrorCode::PolicyDenied);
+    assert_eq!(computer_trace.entered.load(Ordering::SeqCst), 0);
+    assert_eq!(browser_trace.entered.load(Ordering::SeqCst), 0);
+
+    service
+        .install_policy("one".into(), NetworkPolicy::deny_all())
+        .await
+        .unwrap();
+    assert_eq!(service.egress().policy_version().as_deref(), Some("one"));
+    service
+        .execute_computer(computer_click(boot), &shutdown)
+        .await
+        .unwrap();
+    service
+        .execute_browser(browser_click(boot), &shutdown)
+        .await
+        .unwrap();
+    assert_eq!(computer_trace.entered.load(Ordering::SeqCst), 1);
+    assert_eq!(browser_trace.entered.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn concurrent_computer_and_browser_writes_do_not_overlap() {
+    let shared = Arc::new(BackendTrace::default());
+    let egress = EgressProxy::new("").unwrap();
+    let service = service_with_backends(
+        Arc::new(FakeComputer {
+            trace: Arc::clone(&shared),
+            hold: true,
+        }),
+        Arc::new(FakeBrowser {
+            trace: Arc::clone(&shared),
+            hold: true,
+        }),
+        egress,
+    );
+    service
+        .install_policy("one".into(), NetworkPolicy::deny_all())
+        .await
+        .unwrap();
+
+    let shutdown = CancellationToken::new();
+    let boot = service.boot_id();
+    let computer_request = computer_click(boot);
+    let computer_id = computer_request.action_id;
+    let browser_request = browser_click(boot);
+
+    let computer_service = service.clone();
+    let computer_shutdown = shutdown.clone();
+    let computer_task = tokio::spawn(async move {
+        computer_service
+            .execute_computer(computer_request, &computer_shutdown)
+            .await
+    });
+    wait_entered(&shared, 1).await;
+    assert_eq!(shared.active.load(Ordering::SeqCst), 1);
+
+    let browser_service = service.clone();
+    let browser_shutdown = shutdown.clone();
+    let browser_task = tokio::spawn(async move {
+        browser_service
+            .execute_browser(browser_request, &browser_shutdown)
+            .await
+    });
+
+    tokio::time::timeout(Duration::from_millis(200), async {
+        loop {
+            if shared.entered.load(Ordering::SeqCst) > 1 {
+                panic!("browser entered while computer still held the desktop");
+            }
+            if matches!(service.lookup(computer_id), ReceiptLookup::Running) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("lookup stayed responsive while the desktop lock was held");
+
+    assert_eq!(shared.entered.load(Ordering::SeqCst), 1);
+    shared.release.notify_waiters();
+    computer_task.await.unwrap().unwrap();
+
+    wait_entered(&shared, 2).await;
+    shared.release.notify_waiters();
+    browser_task.await.unwrap().unwrap();
+
+    assert_eq!(shared.max_active.load(Ordering::SeqCst), 1);
+    assert_eq!(shared.active.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn cancel_does_not_take_the_desktop_lock() {
+    let shared = Arc::new(BackendTrace::default());
+    let egress = EgressProxy::new("").unwrap();
+    let service = service_with_backends(
+        Arc::new(FakeComputer {
+            trace: Arc::clone(&shared),
+            hold: true,
+        }),
+        Arc::new(FakeBrowser {
+            trace: Arc::new(BackendTrace::default()),
+            hold: false,
+        }),
+        egress,
+    );
+    service
+        .install_policy("one".into(), NetworkPolicy::deny_all())
+        .await
+        .unwrap();
+
+    let shutdown = CancellationToken::new();
+    let boot = service.boot_id();
+    let computer_request = computer_click(boot);
+    let computer_id = computer_request.action_id;
+
+    let computer_service = service.clone();
+    let computer_shutdown = shutdown.clone();
+    let computer_task = tokio::spawn(async move {
+        computer_service
+            .execute_computer(computer_request, &computer_shutdown)
+            .await
+    });
+    wait_entered(&shared, 1).await;
+    assert_eq!(shared.active.load(Ordering::SeqCst), 1);
+
+    let cancelled = tokio::time::timeout(Duration::from_millis(200), async {
+        service.cancel(computer_id)
+    })
+    .await
+    .expect("cancel stayed responsive while the desktop lock was held")
+    .unwrap_or_else(|_| panic!("cancel accepted"));
+    assert!(matches!(cancelled, Cancellation::Wait(_)));
+    assert_eq!(shared.entered.load(Ordering::SeqCst), 1);
+
+    let outcome = tokio::time::timeout(Duration::from_secs(2), computer_task)
+        .await
+        .expect("cancelled computer write finished")
+        .expect("computer join")
+        .unwrap_err();
+    assert_eq!(outcome.code, ToolErrorCode::Cancelled);
+    assert_eq!(shared.entered.load(Ordering::SeqCst), 1);
+    assert_eq!(shared.active.load(Ordering::SeqCst), 0);
 }

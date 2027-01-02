@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use pplx_space_net_common::NetworkPolicy;
 use pplx_space_spaced_guest_protocol::{
     proto::{
         bridge_guest::desktop_ui_server::{DesktopUi, DesktopUiServer},
@@ -13,7 +14,10 @@ use pplx_space_spaced_guest_protocol::{
     },
     ui_frame,
 };
-use pplx_space_spaced_guest_ui_model::{ToolError, ToolErrorCode};
+use pplx_space_spaced_guest_ui_model::{
+    BrowserActionRequest, BrowserActionResponse, ComputerActionRequest, ComputerActionResponse,
+    ToolError, ToolErrorCode,
+};
 use sha2::{Digest, Sha256};
 use tokio::{
     net::UnixListener,
@@ -22,8 +26,14 @@ use tokio::{
 use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status};
+use uuid::Uuid;
 
-use crate::computer::{CapturedObserve, History, RawFrame, Snapshot, X11Backend};
+use crate::{
+    actions::{Actions, Admission, Cancellation, Outcome, ReceiptLookup, StoredReceipt},
+    browser::{BrowserBackend, DefaultBrowserContext},
+    computer::{CapturedObserve, ComputerBackend, History, RawFrame, Snapshot, X11Backend},
+    egress_proxy::{EgressProxy, PolicyInstallError, require_synced_policy},
+};
 
 const CHUNK_BYTES: usize = 64 * 1024;
 const STREAM_QUEUE: usize = 2;
@@ -36,8 +46,14 @@ pub(crate) struct AgentUiService {
 }
 
 struct AgentUiInner {
-    backend: ObserveBackend,
+    boot_id: Uuid,
+    actions: std::sync::Mutex<Actions>,
     desktop: Mutex<()>,
+    observe: ObserveBackend,
+    computer: Arc<dyn ComputerBackend>,
+    browser: Arc<dyn BrowserBackend>,
+    browser_context: Option<DefaultBrowserContext>,
+    egress: EgressProxy,
     allowed_uid: u32,
     observe_slot: Arc<Semaphore>,
     producers: ProducerTracker,
@@ -63,6 +79,10 @@ struct ProducerGuard {
     _permit: OwnedSemaphorePermit,
 }
 
+struct UnavailableComputer;
+
+struct UnavailableBrowser;
+
 impl AgentUiService {
     pub(crate) fn with_static_frame(frame: RawFrame, allowed_uid: u32) -> Self {
         Self::new(
@@ -70,19 +90,45 @@ impl AgentUiService {
                 frame: Mutex::new(frame),
                 history: Mutex::new(History::new(SYNTHETIC_EPOCH)),
             })),
+            Arc::new(UnavailableComputer),
+            Arc::new(UnavailableBrowser),
+            None,
+            local_egress(),
             allowed_uid,
         )
     }
 
     pub(crate) fn with_x11(backend: Arc<X11Backend>, allowed_uid: u32) -> Self {
-        Self::new(ObserveBackend::X11(backend), allowed_uid)
+        let egress = backend.egress().clone();
+        Self::new(
+            ObserveBackend::X11(Arc::clone(&backend)),
+            backend,
+            Arc::new(UnavailableBrowser),
+            None,
+            egress,
+            allowed_uid,
+        )
     }
 
-    fn new(backend: ObserveBackend, allowed_uid: u32) -> Self {
+    fn new(
+        observe: ObserveBackend,
+        computer: Arc<dyn ComputerBackend>,
+        browser: Arc<dyn BrowserBackend>,
+        browser_context: Option<DefaultBrowserContext>,
+        egress: EgressProxy,
+        allowed_uid: u32,
+    ) -> Self {
+        let boot_id = Uuid::now_v7();
         Self {
             inner: Arc::new(AgentUiInner {
-                backend,
+                boot_id,
+                actions: std::sync::Mutex::new(Actions::new(boot_id)),
                 desktop: Mutex::new(()),
+                observe,
+                computer,
+                browser,
+                browser_context,
+                egress,
                 allowed_uid,
                 observe_slot: Arc::new(Semaphore::new(1)),
                 producers: ProducerTracker {
@@ -93,9 +139,146 @@ impl AgentUiService {
         }
     }
 
+    fn actions(&self) -> std::sync::MutexGuard<'_, Actions> {
+        self.inner
+            .actions
+            .lock()
+            .expect("action registry lock poisoned")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn boot_id(&self) -> Uuid {
+        self.inner.boot_id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn egress(&self) -> &EgressProxy {
+        &self.inner.egress
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_default_browser_context(&self) -> bool {
+        self.inner.browser_context.is_some()
+    }
+
+    pub(crate) fn lookup(&self, action_id: Uuid) -> ReceiptLookup {
+        self.actions().lookup(action_id)
+    }
+
+    pub(crate) fn cancel(
+        &self,
+        action_id: Uuid,
+    ) -> Result<Cancellation, crate::actions::RegistryError> {
+        self.actions().cancel(action_id)
+    }
+
+    pub(crate) async fn install_policy(
+        &self,
+        version: String,
+        policy: NetworkPolicy,
+    ) -> Result<String, PolicyInstallError> {
+        let _desktop = self.inner.desktop.lock().await;
+        self.inner.egress.install(version, policy).await
+    }
+
+    pub(crate) async fn execute_computer(
+        &self,
+        request: ComputerActionRequest,
+        shutdown: &CancellationToken,
+    ) -> Result<ComputerActionResponse, ToolError> {
+        self.execute_write(request.action_id, request.boot_id, shutdown, |cancel| {
+            let computer = Arc::clone(&self.inner.computer);
+            async move { computer.execute(request, cancel).await }
+        })
+        .await
+    }
+
+    pub(crate) async fn execute_browser(
+        &self,
+        request: BrowserActionRequest,
+        shutdown: &CancellationToken,
+    ) -> Result<BrowserActionResponse, ToolError> {
+        self.execute_write(request.action_id, request.boot_id, shutdown, |cancel| {
+            let browser = Arc::clone(&self.inner.browser);
+            async move { browser.execute(request, cancel).await }
+        })
+        .await
+    }
+
+    async fn execute_write<T, F, Fut>(
+        &self,
+        action_id: Uuid,
+        boot_id: Uuid,
+        shutdown: &CancellationToken,
+        run: F,
+    ) -> Result<T, ToolError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: std::future::Future<Output = Result<T, ToolError>>,
+    {
+        if boot_id != self.inner.boot_id {
+            return Err(crate::error(
+                ToolErrorCode::StaleFrame,
+                "boot_id does not match",
+            ));
+        }
+
+        // Actions admits one running write. A concurrent Computer/Browser
+        // request waits here instead of overlapping the backend; lookup and
+        // cancel stay on the actions lock and never take the desktop lock.
+        let (cancel, _rx) = loop {
+            let admission = self.actions().start(action_id, shutdown);
+            match admission {
+                Ok(Admission::Started(cancel, rx)) => break (cancel, rx),
+                Ok(Admission::Finished(_)) => {
+                    return Err(crate::error(
+                        ToolErrorCode::IdempotencyConflict,
+                        "action already finished",
+                    ));
+                }
+                Err(crate::actions::RegistryError::InFlight) => {
+                    let _desktop = self.inner.desktop.lock().await;
+                    drop(_desktop);
+                    tokio::task::yield_now().await;
+                }
+                Err(_) => {
+                    return Err(crate::error(
+                        ToolErrorCode::InFlight,
+                        "action registry rejected start",
+                    ));
+                }
+            }
+        };
+
+        let outcome = async {
+            let _desktop = self.inner.desktop.lock().await;
+            if cancel.is_cancelled() {
+                return Err(crate::error(ToolErrorCode::Cancelled, "action cancelled"));
+            }
+            require_synced_policy(&self.inner.egress)?;
+            run(cancel.clone()).await
+        }
+        .await;
+
+        let receipt_outcome = match &outcome {
+            Ok(_) => Outcome::Succeeded,
+            Err(error) if error.code == ToolErrorCode::Cancelled => Outcome::Cancelled,
+            Err(error) if error.code == ToolErrorCode::PolicyDenied => {
+                Outcome::Failed(crate::actions::FailureCode::PolicyDenied)
+            }
+            Err(error) if error.code == ToolErrorCode::OutcomeUnknown => Outcome::OutcomeUnknown,
+            Err(_) => Outcome::Failed(crate::actions::FailureCode::GuestError),
+        };
+        self.actions().finish(
+            action_id,
+            StoredReceipt::new(self.inner.boot_id, action_id, receipt_outcome),
+        );
+        outcome
+    }
+
     #[cfg(test)]
     pub(crate) async fn replace_frame(&self, frame: RawFrame) {
-        match &self.inner.backend {
+        match &self.inner.observe {
             ObserveBackend::Synthetic(source) => {
                 *source.frame.lock().await = frame;
             }
@@ -113,6 +296,53 @@ impl AgentUiService {
             }
             notified.await;
         }
+    }
+}
+
+fn local_egress() -> EgressProxy {
+    EgressProxy::new("").expect("empty test loopback origins are valid")
+}
+
+#[async_trait::async_trait]
+impl ComputerBackend for UnavailableComputer {
+    fn ready(&self) -> bool {
+        false
+    }
+
+    async fn execute(
+        &self,
+        _request: ComputerActionRequest,
+        _cancel: CancellationToken,
+    ) -> Result<ComputerActionResponse, ToolError> {
+        Err(crate::error(
+            ToolErrorCode::SandboxUnavailable,
+            "computer backend is unavailable",
+        ))
+    }
+}
+
+#[async_trait::async_trait]
+impl BrowserBackend for UnavailableBrowser {
+    async fn health(&self) -> Result<(), ToolError> {
+        Err(crate::error(
+            ToolErrorCode::SandboxUnavailable,
+            "browser backend is unavailable",
+        ))
+    }
+
+    async fn execute(
+        &self,
+        _request: BrowserActionRequest,
+        _cancel: CancellationToken,
+    ) -> Result<BrowserActionResponse, ToolError> {
+        Err(crate::error(
+            ToolErrorCode::SandboxUnavailable,
+            "browser backend is unavailable",
+        ))
+    }
+
+    async fn release_held_keys(&self) -> Result<(), ToolError> {
+        Ok(())
     }
 }
 
@@ -220,7 +450,7 @@ impl DesktopUi for AgentUiService {
             let _desktop = self.inner.desktop.lock().await;
             let captured = self
                 .inner
-                .backend
+                .observe
                 .capture()
                 .await
                 .map_err(status_from_tool)?;
@@ -305,6 +535,8 @@ impl DesktopUi for AgentUiService {
             desktop_generation: 12,
             policy_version: 0,
             ready: true,
+            boot_uuid: self.inner.boot_id.to_string(),
+            policy_version_id: self.inner.egress.policy_version().unwrap_or_default(),
         }))
     }
 }

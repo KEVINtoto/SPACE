@@ -60,6 +60,16 @@ struct BrowserState {
 
 impl CdpBrowser {
     pub fn new(config: CdpConfig) -> Result<Self, ToolError> {
+        let egress = EgressProxy::new("").map_err(|_| {
+            error(
+                ToolErrorCode::GuestError,
+                "could not initialize browser egress policy",
+            )
+        })?;
+        Self::new_with_egress(config, egress)
+    }
+
+    pub fn new_with_egress(config: CdpConfig, egress: EgressProxy) -> Result<Self, ToolError> {
         if config.endpoint.ip() != &Ipv4Addr::LOCALHOST || config.endpoint.port() == 0 {
             return Err(error(
                 ToolErrorCode::InvalidInput,
@@ -83,12 +93,7 @@ impl CdpBrowser {
             http,
             connection: Mutex::default(),
             state: Mutex::default(),
-            egress: EgressProxy::new("").map_err(|_| {
-                error(
-                    ToolErrorCode::GuestError,
-                    "could not initialize browser egress policy",
-                )
-            })?,
+            egress,
         })
     }
 
